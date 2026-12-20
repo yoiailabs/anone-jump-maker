@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { UNSUPPORTED_EXPORT_MESSAGE } from "../src/export.ts";
-import { blockAnalytics, chooseOption, PHOTO_FILE, stubShortTemplate, waitForAppReady } from "./helpers.ts";
+import { blockAnalytics, chooseOption, disableFileSharing, PHOTO_FILE, stubShortTemplate, waitForAppReady } from "./helpers.ts";
 
 async function prepareExport(page: Page) {
   await blockAnalytics(page);
@@ -214,6 +214,7 @@ test("native close restores a busy modal and clears a ready export without closi
     expect(await nativeClose(true)).toBe(1);
     await expect(page.locator("#exportPanel:modal")).toHaveCount(1);
     await expect(dialog).toHaveAttribute("data-open", "true");
+    await disableFileSharing(page);
     const download = page.waitForEvent("download");
     await page.locator("#downloadExportBtn").click();
     await download;
@@ -267,6 +268,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 412, height: 839 
       await expectModalFocus(dialog);
       await page.mouse.click(1, 1);
       await expect(dialog).toBeVisible();
+      await disableFileSharing(page);
       const download = page.waitForEvent("download");
       await page.locator("#downloadExportBtn").click();
       expect((await download).suggestedFilename()).toMatch(/^anone-zoom-9x16\.(mp4|webm)$/);

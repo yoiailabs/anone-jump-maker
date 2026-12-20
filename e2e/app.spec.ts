@@ -4,7 +4,7 @@ import { t, type Locale } from "../src/i18n.ts";
 import { PHOTO_MAX_COUNT } from "../src/photo-list.ts";
 import { playbackPositions } from "../src/timeline.ts";
 import { MORE_JUMPS_HREF, SHARE_TEXT } from "../src/share.ts";
-import { blockAnalytics, chooseOption, expectVisibleText, fileChooserFor, jpegInput, openEditorTab, openStudio, PHOTO_FILE, stubShortTemplate, stripZwsp, waitForAppReady } from "./helpers.ts";
+import { blockAnalytics, chooseOption, disableFileSharing, expectVisibleText, fileChooserFor, jpegInput, openEditorTab, openStudio, PHOTO_FILE, stubShortTemplate, stripZwsp, waitForAppReady } from "./helpers.ts";
 
 test.beforeEach(async ({ page }) => {
   await blockAnalytics(page);
@@ -44,7 +44,8 @@ test("boots the maker with preview and save disabled until a photo is chosen", a
     .poll(async () => page.locator("#makerTitle").evaluate((el) => getComputedStyle(el).outlineStyle))
     .toBe("none");
   await expect(page.locator("img.loop")).toHaveAttribute("src", "/official-assets/jump-loop-still.png");
-  await expect(page.locator('link[rel="preload"][as="image"]')).toHaveAttribute(
+  // React の SSR が island 内に出す先読みではなく、初期 HTML の head を確認する。
+  await expect(page.locator('head > link[rel="preload"][as="image"]')).toHaveAttribute(
     "href",
     "/official-assets/jump-loop-still.png",
   );
@@ -497,6 +498,7 @@ test("a touch swipe does not reorder photos without a long press", async ({ page
 });
 
 test("saves a short clip when an encoder plan exists, and explains when it does not", async ({ page }) => {
+  await disableFileSharing(page);
   await uploadPhoto(page);
   const exportDialog = page.locator("#exportPanel");
   await expect(exportDialog).toBeHidden();
@@ -988,7 +990,7 @@ for (const locale of ["ja", "en"] as const) {
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
     await expect(page.locator('input[name="filter"][value="blur-weak"]')).toBeChecked();
     await expect(page.locator('input[name="color_filter"][value="film"]')).toBeChecked();
-    await page.evaluate(() => Object.defineProperty(navigator, "canShare", { configurable: true, value: () => false }));
+    await disableFileSharing(page);
     await page.locator("#saveBtn").click();
     const outcome = await waitForExportOutcome(page, locale);
     if (outcome === "unsupported") {
