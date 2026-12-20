@@ -1,16 +1,17 @@
 # cf の Worker 設定は cloudflare.config.ts。
-# Workers Builds の `wrangler versions upload` は、まだこのファイルを読む。
+# Workers Builds は本番の `wrangler deploy` と非本番の `wrangler preview` でこのファイルを読む。
 name = "anone"
 main = "worker/index.ts"
 compatibility_date = "2026-09-16"
 workers_dev = true
-# 非本番ブランチの `wrangler versions upload` でブランチ別 Preview URL
-# （<branch>-anone.<sub>.workers.dev）を作る。
 preview_urls = true
 
 routes = [
   { pattern = "anone.yoiailabs.com", custom_domain = true }
 ]
+
+# `wrangler preview` に必須。静的アセットはブランチごとの dist を [assets] から配信する。
+[previews]
 
 [observability]
 enabled = true
