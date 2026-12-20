@@ -43,6 +43,13 @@ export async function stubShortTemplate(page: Page): Promise<void> {
   await page.route("**/official-assets/template/landscape.mp4", (route) => route.fulfill(serveClip()));
 }
 
+/** ダウンロードを待つテストでのみ、macOS WebKit などのファイル共有を無効にする。 */
+export async function disableFileSharing(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => false });
+  });
+}
+
 export async function blockAnalytics(page: Page): Promise<void> {
   await page.route("https://www.googletagmanager.com/**", (route) => route.abort());
   await page.route("https://www.google-analytics.com/**", (route) => route.abort());
