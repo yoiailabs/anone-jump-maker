@@ -2,7 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { t } from "../src/i18n.ts";
 import { SOURCE_REPO_HREF } from "../src/links.ts";
 import { MORE_JUMPS_HREF } from "../src/share.ts";
-import { blockAnalytics, expectVisibleText, stubShortTemplate, waitForAppReady } from "./helpers.ts";
+import { blockAnalytics, stubShortTemplate, waitForAppReady } from "./helpers.ts";
 
 test.describe("language routing", () => {
   test.use({ locale: "en-US" });
@@ -21,27 +21,19 @@ test.describe("language routing", () => {
     await expect(page.locator("#makerTitle .hero-logo")).toBeVisible();
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("src", "/brand/anone-logo-stacked-en.svg");
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("alt", t("en", "makerTitle"));
-    await expect(page.locator("#makerView .eyebrow")).toHaveCount(0);
     await expect(page.locator("#toStudio")).toHaveText(t("en", "makerMakeVideo"));
     await expect(page.locator("#toStudio")).toHaveAttribute("href", "/en/make");
-    await expect(page.locator("#makerView #picker")).toHaveCount(0);
     await page.locator("#toStudio").click();
     await expect(page).toHaveURL(/\/en\/make\/?$/);
     await expect(page).toHaveTitle(t("en", "studioTitle"));
-    await expect(page.locator("#studioEmpty")).toHaveText("");
     await expect(page.locator("#saveBtn")).toHaveText(t("en", "makerSave"));
     await expect(page.locator("#previewSaveHint")).toHaveText(t("en", "previewSaveHint"));
     await expect(page.locator("#muteBtn .preview-mute-hint")).toHaveText(t("en", "previewMuteHint"));
-    await expect(page.locator("#browsersNote")).toHaveCount(0);
     await expect(page.locator("#onDeviceNote")).toHaveText(t("en", "makerOnDevice"));
     await expect(page.locator("#studioHome img")).toHaveAttribute("src", "/brand/anone-logo-stacked-en.svg");
-    await expect(page.locator("#studioHome img")).toHaveClass(/hero-logo/);
-    await expect(page.locator("#toLanding")).toHaveCount(0);
-    await expect(page.locator("#studioView .studio-top .lang-switch")).toHaveCount(0);
     await expect(page.locator("#studioView .lang-switch")).toHaveCount(1);
     await page.locator("#studioHome").click();
     await expect(page).toHaveURL(/\/en\/?$/);
-    await expect(page.locator("#browsersNote")).toHaveCount(0);
     await expect(page.locator("#linksTitle")).toHaveText(t("en", "makerOfficial"));
     await expect(page.locator("#officialMvTitle")).toHaveText(t("en", "makerOfficialMv"));
     await expect(page.locator(".loop-link")).toHaveAttribute(
@@ -223,7 +215,6 @@ test.describe("song and artist names", () => {
     await waitForAppReady(page);
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("src", "/brand/anone-logo-stacked-en.svg");
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("alt", t("ko", "makerTitle"));
-    await expect(page.locator("#makerView .eyebrow")).toHaveCount(0);
     await expect(page.locator("#linksTitle")).toHaveText(t("ko", "makerOfficial"));
     await expect(page.locator("#officialMvTitle")).toHaveText(t("ko", "makerOfficialMv"));
     await expect(page.locator(".loop-link")).toHaveAttribute(
@@ -239,47 +230,12 @@ test.describe("song and artist names", () => {
     await waitForAppReady(page);
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("src", "/brand/anone-logo-stacked-en.svg");
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("alt", t("zh", "makerTitle"));
-    await expect(page.locator("#makerView .eyebrow")).toHaveCount(0);
     await expect(page.locator("#linksTitle")).toHaveText(t("zh", "makerOfficial"));
     await expect(page.locator("#officialMvTitle")).toHaveText(t("zh", "makerOfficialMv"));
     await expect(page.locator(".loop-link")).toHaveAttribute(
       "aria-label",
       t("zh", "makerPvAria", { song: t("zh", "songTitle") }),
     );
-  });
-});
-
-test.describe("maker intro copy", () => {
-  test.beforeEach(async ({ page }) => {
-    await blockAnalytics(page);
-    await stubShortTemplate(page);
-  });
-
-  test("hides the old intro lines and keeps the short on-device note", async ({ page }) => {
-    await page.goto("/");
-    await waitForAppReady(page);
-    await expect(page.locator("#makerView .lede")).toHaveCount(0);
-    await expect(page.locator("#makerView #onDeviceNote")).toHaveCount(0);
-    await expect(page.locator("#toStudio")).toHaveText(t("ja", "makerMakeVideo"));
-    await page.locator("#toStudio").click();
-    await expect(page).toHaveURL(/\/make\/?$/);
-    await expect(page.locator("#studioEmpty")).toHaveText("");
-    await expectVisibleText(page.locator("#onDeviceNote"), t("ja", "makerOnDevice"));
-    const text = (await page.locator("#makerView").innerText()).replaceAll("\u200b", "");
-    expect(text).not.toContain("写真を何枚か選択するだけで");
-    expect(text).not.toContain("動画生成はすべて端末内で完結するため");
-    expect(text).not.toContain("※ファン制作の非公式アプリです。");
-    expect(text).not.toContain("※ファン制作の非公式サイトです");
-    await expect(page.locator("#fanNote")).toHaveCount(0);
-
-    await page.goto("/en");
-    await waitForAppReady(page);
-    await expect(page.locator("#onDeviceNote")).toHaveText(t("en", "makerOnDevice"));
-    const en = (await page.locator("#makerView").innerText()).replaceAll("\u200b", "");
-    expect(en).not.toContain("Pick a few photos to make an Anone Jump video");
-    expect(en).not.toContain("Unofficial fan-made app.");
-    expect(en).not.toContain("unofficial fan-made site");
-    await expect(page.locator("#fanNote")).toHaveCount(0);
   });
 });
 

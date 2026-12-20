@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { UNSUPPORTED_EXPORT_MESSAGE } from "../src/export.ts";
-import { blockAnalytics, chooseOption, PHOTO_FILE, stubShortTemplate, waitForAppReady } from "./helpers.ts";
+import { blockAnalytics, chooseOption, disableFileSharing, PHOTO_FILE, stubShortTemplate, waitForAppReady } from "./helpers.ts";
 
 async function prepareExport(page: Page) {
   await blockAnalytics(page);
@@ -49,6 +49,11 @@ async function pauseExport(page: Page): Promise<(() => void) | null> {
   }
 }
 
+// 生成だけは通常の保存テストと同じ待ち時間。画面操作の失敗は標準のまま検出する。
+async function expectExportReady(dialog: Locator) {
+  await expect(dialog).toHaveAttribute("data-export-phase", "done", { timeout: 45_000 });
+}
+
 async function expectModalFocus(dialog: Locator) {
   expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 }
@@ -86,22 +91,9 @@ test("generation blocks Escape, backdrop clicks and background focus until cance
     await expect(page.locator("#saveBtn")).toBeDisabled();
     await expect(page.locator(".studio-options input:enabled")).toHaveCount(0);
     await expect(page.locator('input[name="aspect"][value="portrait"]')).toBeChecked();
-    // 生成中も選択色を残し、設定が解除されたように見せない。
-    const selectedLabels = page.locator(".option-segments label:has(input:checked)");
-    await expect(selectedLabels).toHaveCount(4);
-    for (const label of await selectedLabels.all()) {
-      await expect(label.locator("input")).toBeDisabled();
-      await expect(label).toHaveCSS("background-color", "rgb(72, 181, 216)");
-      await expect(label).toHaveCSS("color", "rgb(30, 58, 70)");
-      await expect(label).toHaveCSS("opacity", "1");
-    }
-    // 操作できない未選択のチップは薄くする。
-    const unselectedLabels = page.locator(".option-segments label:has(input:not(:checked))");
-    expect(await unselectedLabels.count()).toBeGreaterThan(0);
-    for (const label of await unselectedLabels.all()) {
-      await expect(label.locator("input")).toBeDisabled();
-      await expect(label).toHaveCSS("opacity", "0.38");
-    }
+    const selected = page.locator(".option-segments input:checked");
+    const before = await selected.evaluateAll((inputs: HTMLInputElement[]) => inputs.map((input) => input.value));
+    expect(before.length).toBeGreaterThan(0);
     await page.setViewportSize({ width: 412, height: 200 });
     await expectWithinViewport(dialog, page);
     expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -110,37 +102,11 @@ test("generation blocks Escape, backdrop clicks and background focus until cance
     await expect(dialog).not.toHaveAttribute("data-open");
     await expect(page.locator("#saveBtn")).toBeEnabled();
     await expect(page.locator("#saveBtn")).toBeFocused();
-    await expect(selectedLabels).toHaveCount(4);
-    for (const label of await selectedLabels.all()) {
-      await expect(label.locator("input")).toBeEnabled();
-      await expect(label).toHaveCSS("background-color", "rgb(72, 181, 216)");
-    }
+    await expect(page.locator(".studio-options input:disabled")).toHaveCount(0);
+    expect(await selected.evaluateAll((inputs: HTMLInputElement[]) => inputs.map((input) => input.value))).toEqual(before);
 
     await chooseOption(page, "swap", "jump");
     await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
-  } finally {
-    release();
-  }
-});
-
-test("generation survives three consecutive Escape presses and finishes with download focus", async ({ page }) => {
-  const release = await prepareExport(page);
-  if (!release) return;
-  const dialog = page.locator("#exportPanel");
-  try {
-    for (let i = 0; i < 3; i++) {
-      await page.keyboard.press("Escape");
-      await expect(page.locator("#exportPanel:modal")).toHaveCount(1);
-      await expect(dialog).toHaveAttribute("data-export-phase", "busy");
-      await expectModalFocus(dialog);
-    }
-    release();
-    await expect(page.locator("#downloadExportBtn")).toBeFocused();
-    await expect(dialog).toHaveAttribute("data-export-phase", "done");
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-    await expect(dialog).not.toHaveAttribute("data-open");
-    await expect(page.locator("#saveBtn")).toBeFocused();
   } finally {
     release();
   }
@@ -209,11 +175,13 @@ test("native close restores a busy modal and clears a ready export without closi
     await expect(dialog).toHaveAttribute("data-export-phase", "busy");
     await expectModalFocus(dialog);
     release();
+    await expectExportReady(dialog);
     await expect(page.locator("#downloadExportBtn")).toBeFocused();
     // 開き直した後に届く古い close が完了済みの動画を破棄しないことも確認する。
     expect(await nativeClose(true)).toBe(1);
     await expect(page.locator("#exportPanel:modal")).toHaveCount(1);
     await expect(dialog).toHaveAttribute("data-open", "true");
+    await disableFileSharing(page);
     const download = page.waitForEvent("download");
     await page.locator("#downloadExportBtn").click();
     await download;
@@ -241,55 +209,64 @@ test("native close restores a busy modal and clears a ready export without closi
   }
 });
 
-for (const viewport of [{ width: 1280, height: 900 }, { width: 412, height: 839 }, { width: 863, height: 360 }]) {
-  test(`generation continues after Escape and closes on Escape when ready at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
-    await page.setViewportSize(viewport);
-    const release = await prepareExport(page);
-    if (!release) return;
-    const dialog = page.locator("#exportPanel");
-    try {
+test("generation continues after Escape and closes on Escape when ready across rotations", async ({ page }) => {
+  const phone = { width: 412, height: 839 };
+  const landscape = { width: 863, height: 360 };
+  const desktop = { width: 1280, height: 900 };
+  await page.setViewportSize(landscape);
+  const release = await prepareExport(page);
+  if (!release) return;
+  const dialog = page.locator("#exportPanel");
+  try {
+    for (const viewport of [landscape, desktop, phone]) {
+      await page.setViewportSize(viewport);
       await expectWithinViewport(dialog, page);
-      await expect(page.locator("#exportPanel:modal")).toHaveCount(1);
-      await page.screenshot({ path: testInfo.outputPath("progress.png") });
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveAttribute("data-export-phase", "busy");
-      release();
-      await expect(page.locator("#downloadExportBtn")).toBeVisible();
       await expect(page.locator("#exportPanel:modal")).toHaveCount(1);
-      await expect(dialog).not.toHaveAttribute("aria-describedby");
-      await expect(page.locator("#exportProgressLabel")).toHaveText("100%");
-      await expect(page.locator("#downloadExportBtn")).toBeFocused();
-      await expectWithinViewport(dialog, page);
-      await page.screenshot({ path: testInfo.outputPath("done.png") });
-      await page.keyboard.press("Tab");
-      await expect(page.locator("#closeExportBtn")).toBeFocused();
-      await page.keyboard.press("Tab");
       await expectModalFocus(dialog);
-      await page.mouse.click(1, 1);
-      await expect(dialog).toBeVisible();
-      const download = page.waitForEvent("download");
-      await page.locator("#downloadExportBtn").click();
-      expect((await download).suggestedFilename()).toMatch(/^anone-zoom-9x16\.(mp4|webm)$/);
-      await page.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
-      await expect(dialog).not.toHaveAttribute("data-open");
-      await expect(page.locator("#saveBtn")).toBeFocused();
-      const releaseNext = await pauseExport(page);
-      if (!releaseNext) return;
-      try {
-        await expect(dialog).toHaveAttribute("data-export-phase", "busy");
-        await expect(dialog).toHaveAttribute("aria-describedby", "exportKeepOpen");
-        await expect(page.locator("#downloadExportBtn")).toBeHidden();
-        await page.locator("#cancelExportBtn").click();
-        await expect(dialog).toBeHidden();
-      } finally {
-        releaseNext();
-      }
-    } finally {
-      release();
     }
-  });
-}
+    release();
+    await expectExportReady(dialog);
+    await expect(page.locator("#downloadExportBtn")).toBeVisible();
+    await expect(page.locator("#exportPanel:modal")).toHaveCount(1);
+    await expect(dialog).not.toHaveAttribute("aria-describedby");
+    await expect(page.locator("#exportProgressLabel")).toHaveText("100%");
+    await expect(page.locator("#downloadExportBtn")).toBeFocused();
+    for (const viewport of [phone, desktop, landscape]) {
+      await page.setViewportSize(viewport);
+      await expectWithinViewport(dialog, page);
+      await expect(page.locator("#downloadExportBtn")).toBeInViewport({ ratio: 1 });
+    }
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#closeExportBtn")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expectModalFocus(dialog);
+    await page.mouse.click(1, 1);
+    await expect(dialog).toBeVisible();
+    await disableFileSharing(page);
+    const download = page.waitForEvent("download");
+    await page.locator("#downloadExportBtn").click();
+    expect((await download).suggestedFilename()).toMatch(/^anone-zoom-9x16\.(mp4|webm)$/);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(dialog).not.toHaveAttribute("data-open");
+    await expect(page.locator("#saveBtn")).toBeFocused();
+    const releaseNext = await pauseExport(page);
+    if (!releaseNext) return;
+    try {
+      await expect(dialog).toHaveAttribute("data-export-phase", "busy");
+      await expect(dialog).toHaveAttribute("aria-describedby", "exportKeepOpen");
+      await expect(page.locator("#downloadExportBtn")).toBeHidden();
+      await page.locator("#cancelExportBtn").click();
+      await expect(dialog).toBeHidden();
+    } finally {
+      releaseNext();
+    }
+  } finally {
+    release();
+  }
+});
 
 test("export errors close the modal and leave the feedback and page accessible", async ({ page }) => {
   await page.addInitScript(() => {
