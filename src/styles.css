@@ -5,6 +5,7 @@
   --ink: #1E3A46;
   --mute: #55666E;
   --sky: #48B5D8;
+  --on-sky: var(--ink);
   --shade: #969DA3;
   --error: #A8322E;
   --rule: color-mix(in srgb, var(--shade) 35%, var(--card));
@@ -24,6 +25,21 @@
   --section-gap: 2.35rem;
   --thumb-size: 6rem;
   --thumb-radius: 0.7rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #0D1C2A;
+    --card: #1B3346;
+    --ink: #EAF6FF;
+    --mute: #B1C9DA;
+    --sky: #72D6F1;
+    --on-sky: #0C293C;
+    --shade: #07121D;
+    --error: #FFB4AC;
+    --rule: #355469;
+  }
 }
 
 * {
@@ -1192,7 +1208,7 @@ html[lang="ja"] .ja-phrase {
   font-size: 1.05rem;
   font-weight: 700;
   background: var(--sky);
-  color: var(--ink);
+  color: var(--on-sky);
   box-shadow: 0 0 0 4px var(--card), 3px 5px 0 4px var(--shade);
 }
 

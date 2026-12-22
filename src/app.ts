@@ -788,7 +788,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   };
 
   let studioEntered = false;
-  let makerReactionsArmed = false;
+  let makerReactionsMounted = false;
+  let stopWatchingReactions: (() => void) | null = null;
   let activeView: AppView | null = null;
   let embedPaintGen = 0;
   const focusViewHeading = (view: AppView) => {
@@ -835,6 +836,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       }
     }
     const paintGen = ++embedPaintGen;
+    stopWatchingReactions?.();
+    stopWatchingReactions = null;
     if (view === "studio") {
       if (enteringStudio) {
         const entry = studioEntered ? "reopen" : "initial";
@@ -853,11 +856,16 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     const embed = must(root, "#reactionsEmbed");
     whenEmbedHostVisible(makerView, () => {
       if (paintGen !== embedPaintGen) return;
-      const paintReactions = () => remountReactionEmbed(embed, reactionEmbedHtml());
-      if (!makerReactionsArmed) {
-        makerReactionsArmed = true;
-        whenNearViewport(embed, () => {
+      const dark = window.matchMedia("(prefers-color-scheme: dark)");
+      const paintReactions = () => remountReactionEmbed(embed, reactionEmbedHtml(dark.matches ? "dark" : "light"));
+      if (!makerReactionsMounted) {
+        stopWatchingReactions = whenNearViewport(embed, () => {
           if (paintGen !== embedPaintGen) return;
+          makerReactionsMounted = true;
+          // X の iframe にはページの CSS が届かない。編集中の変更はトップに戻ったときに反映する。
+          dark.addEventListener("change", () => {
+            if (activeView === "maker") paintReactions();
+          });
           paintReactions();
         });
         return;

@@ -5,6 +5,9 @@
  */
 #studioView {
   --studio-accent: #0a6fa8;
+  --studio-on-accent: #fff;
+  --studio-aspect-selected: #fff;
+  --studio-on-aspect-selected: var(--studio-accent);
   --studio-accent-soft: #ddf1fc;
   --studio-sheet: #f2faff;
   --studio-tab: #e0f0fa;
@@ -26,6 +29,23 @@
   --studio-safe-bottom: env(safe-area-inset-bottom, 0px);
   --studio-pad-left: max(var(--studio-pad), env(safe-area-inset-left, 0px));
   --studio-pad-right: max(var(--studio-pad), env(safe-area-inset-right, 0px));
+}
+
+@media (prefers-color-scheme: dark) {
+  #studioView {
+    --studio-accent: var(--sky);
+    --studio-on-accent: var(--on-sky);
+    --studio-aspect-selected: var(--sky);
+    --studio-on-aspect-selected: var(--on-sky);
+    --studio-accent-soft: #193b51;
+    --studio-sheet: #14283b;
+    --studio-tab: #233e54;
+    --studio-surface: var(--card);
+    --studio-border: #4a687f;
+    --studio-ink: var(--ink);
+    --studio-mute: var(--mute);
+    --studio-player: #091522;
+  }
 }
 
 .studio-visually-hidden,
@@ -100,7 +120,7 @@
   border: 0;
   border-radius: 999px;
   background: var(--studio-accent);
-  color: #fff;
+  color: var(--studio-on-accent);
   font-size: 1.05rem;
   letter-spacing: 0.04em;
   box-shadow: 0 6px 18px rgb(10 111 168 / 24%);
@@ -127,7 +147,7 @@
 #studioView[data-phase="pick"] .stage {
   /* styles.css の幅の式は枠 3.5px×2 が前提。枠が 2px×2 なので合わせ、縦（既定）でも高さを 75svh に収める。 */
   width: min(100%, calc((75svh - 4px) * var(--stage-ratio) + 4px));
-  border: 2px dashed color-mix(in srgb, var(--studio-accent) 45%, white);
+  border: 2px dashed color-mix(in srgb, var(--studio-accent) 45%, var(--studio-surface));
   border-radius: var(--studio-radius-player);
   background: var(--studio-accent-soft);
   box-shadow: none;
@@ -345,7 +365,7 @@ html:has(#studioLeave[open]) {
 .studio-leave-stay {
   border: 2px solid var(--studio-accent);
   background: var(--studio-accent);
-  color: #fff;
+  color: var(--studio-on-accent);
   box-shadow: 0 6px 18px rgb(10 111 168 / 24%);
 }
 
@@ -392,7 +412,7 @@ html:has(#studioLeave[open]) {
   border: 2px solid rgb(255 255 255 / 22%);
   border-radius: 999px;
   background: var(--studio-accent);
-  color: #fff;
+  color: var(--studio-on-accent);
   font-size: 1rem;
   letter-spacing: 0.04em;
   box-shadow: 0 6px 20px rgb(10 111 168 / 38%);
@@ -518,8 +538,8 @@ html:has(#studioLeave[open]) {
 }
 
 .aspect-switch label:has(input:checked) {
-  background: #fff;
-  color: var(--studio-accent);
+  background: var(--studio-aspect-selected);
+  color: var(--studio-on-aspect-selected);
   box-shadow: 0 2px 10px rgb(0 0 0 / 28%);
 }
 
@@ -748,7 +768,7 @@ html:has(#studioLeave[open]) {
 
 .sheet-tab[aria-selected="true"] {
   background: var(--studio-accent);
-  color: #fff;
+  color: var(--studio-on-accent);
   box-shadow: 0 4px 12px rgb(10 111 168 / 26%);
 }
 
@@ -816,7 +836,7 @@ html:has(#studioLeave[open]) {
 }
 
 #studioView .thumb-add {
-  border: 2px dashed color-mix(in srgb, var(--studio-accent) 50%, white);
+  border: 2px dashed color-mix(in srgb, var(--studio-accent) 50%, var(--studio-surface));
   background: var(--studio-surface);
   color: var(--studio-accent);
   box-shadow: none;
@@ -832,7 +852,7 @@ html:has(#studioLeave[open]) {
   border: 0;
   border-radius: 6px;
   background: var(--studio-accent);
-  color: #fff;
+  color: var(--studio-on-accent);
 }
 
 #studioView .thumb-remove {
@@ -912,7 +932,7 @@ html:has(#studioLeave[open]) {
 #studioView .option-segments label:has(input:checked) {
   border-color: var(--studio-accent);
   background: var(--sky);
-  color: var(--ink);
+  color: var(--on-sky);
 }
 
 #studioView .option-segments label:has(input:checked) span::before {
