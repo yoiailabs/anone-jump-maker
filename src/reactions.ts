@@ -113,9 +113,9 @@ declare global {
   }
 }
 
-function embedBlockquote(post: ReactionPost): string {
+function embedBlockquote(post: ReactionPost, theme: "light" | "dark"): string {
   return `
-    <blockquote class="twitter-tweet" data-lang="ja" data-dnt="true" data-align="center">
+    <blockquote class="twitter-tweet" data-theme="${theme}" data-lang="ja" data-dnt="true" data-align="center">
       <p lang="ja" dir="ltr">${post.bodyHtml}</p>
       &mdash; ${post.author} (@${post.handle})
       <a href="${post.href}?ref_src=twsrc%5Etfw">${post.dateLabel}</a>
@@ -124,8 +124,8 @@ function embedBlockquote(post: ReactionPost): string {
 }
 
 /** publish.x.com が返す blockquote を投稿順に並べる。widgets.js が iframe に置き換える。 */
-export function reactionEmbedHtml(): string {
-  return REACTION_POSTS.map(embedBlockquote).join("");
+export function reactionEmbedHtml(theme: "light" | "dark" = "light"): string {
+  return REACTION_POSTS.map((post) => embedBlockquote(post, theme)).join("");
 }
 
 /** display:none の親では widgets.js が高さ 0 で固まる。見える箱だけで載せる。 */

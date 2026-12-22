@@ -11,6 +11,7 @@ import { LOCALES, OG_LOCALE, isJapaneseOnlyView, t } from "../i18n.ts";
 import { pageUrl } from "../page-meta.ts";
 import {
   PWA_APPLE_TOUCH_ICON_HREF,
+  PWA_DARK_THEME_COLOR,
   PWA_MANIFEST_HREF,
   PWA_THEME_COLOR,
 } from "../pwa.ts";
@@ -41,10 +42,12 @@ const jsonLd = JSON.stringify({
 <html lang={lang}>
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content={PWA_THEME_COLOR} />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content={PWA_DARK_THEME_COLOR} />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- Google Analytics 4。測定 ID を埋め込むときだけ（src/analytics-config.ts、src/telemetry-build.ts）。 -->
     {isAnalyticsEnabled(analytics) ? <script is:inline set:html={gtagScript} /> : null}
-    <meta name="theme-color" content={PWA_THEME_COLOR} />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

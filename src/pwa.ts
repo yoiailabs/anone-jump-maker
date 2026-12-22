@@ -1,4 +1,5 @@
 export const PWA_THEME_COLOR = "#E8F4F9";
+export const PWA_DARK_THEME_COLOR = "#0D1C2A";
 export const PWA_BACKGROUND_COLOR = "#E8F4F9";
 export const PWA_MANIFEST_HREF = "/manifest.webmanifest";
 export const PWA_SERVICE_WORKER_HREF = "/sw.js";

@@ -5,8 +5,6 @@
 @import "../styles.css";
 @import "./studio.css";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -57,11 +55,11 @@
   --primary: var(--ink);
   --primary-foreground: var(--paper);
   --secondary: var(--sky);
-  --secondary-foreground: var(--ink);
+  --secondary-foreground: var(--on-sky);
   --shadcn-muted: color-mix(in srgb, var(--paper) 80%, var(--ink));
   --muted-foreground: var(--mute);
   --accent: var(--sky);
-  --accent-foreground: var(--ink);
+  --accent-foreground: var(--on-sky);
   --destructive: var(--error);
   --border: var(--ink);
   --input: var(--ink);
@@ -77,7 +75,7 @@
   --sidebar-primary: var(--ink);
   --sidebar-primary-foreground: var(--paper);
   --sidebar-accent: var(--sky);
-  --sidebar-accent-foreground: var(--ink);
+  --sidebar-accent-foreground: var(--on-sky);
   --sidebar-border: var(--ink);
   --sidebar-ring: var(--ink);
 }
