@@ -438,7 +438,9 @@ html:has(#studioLeave[open]) {
 #studioView[data-phase="edit"] .stage {
   display: grid;
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
-  width: min(100cqw, 100cqh * var(--stage-ratio));
+  /* 映像が細くてもシークとミュートが並ぶ幅を確保。映像自体は広げない。 */
+  width: min(100cqw, max(108px, 100cqh * var(--stage-ratio)));
+  max-height: 100cqh;
   aspect-ratio: var(--stage-ratio);
   border: 0;
   border-radius: 0;
@@ -582,15 +584,19 @@ html:has(#studioLeave[open]) {
   color: #ffc2bd;
 }
 
-/* 映像は全面。シークが 2 段になっても、再生ボタンはその上の空き領域の中央に置く。 */
+/* 枠が映像より広いときだけ、左右に余白を残して中央に置く。 */
 #studioView[data-phase="edit"] .stage-canvas {
   grid-area: 1 / 1 / -1 / -1;
+  justify-self: center;
+  width: min(100%, 100cqh * var(--stage-ratio));
 }
 
 #studioView .preview-toggle.btn {
   grid-area: 1 / 1 / 2 / 2;
-  width: clamp(44px, 22cqw, 68px);
-  height: clamp(44px, 22cqw, 68px);
+  /* 横動画でも拡大文字の時刻表示と重ならないように、残りの高さも見る。 */
+  --play-size: clamp(44px, min(22cqw, 30cqh), 68px);
+  width: var(--play-size);
+  height: var(--play-size);
   min-width: 44px;
   min-height: 44px;
   border: 0;
@@ -732,7 +738,7 @@ html:has(#studioLeave[open]) {
     container: sheet-handle / inline-size;
   }
 
-  @container sheet-handle (max-width: 12rem) {
+  @container sheet-handle (max-width: 18em) {
     .sheet-hint {
       display: none;
     }

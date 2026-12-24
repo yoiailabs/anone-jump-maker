@@ -49,15 +49,19 @@ test("compact controls remain separate and reachable with enlarged text", async 
     { width: 320, height: 568, fontSize: 160 },
     { width: 568, height: 320, fontSize: 160 },
     { width: 375, height: 480, fontSize: 200 },
+    { width: 320, height: 448, fontSize: 200 },
+    { width: 414, height: 480, fontSize: 200 },
   ]) {
     await page.setViewportSize(viewport);
     await page.addStyleTag({ content: `html { font-size: ${fontSize}% !important; }` });
+    // フォント環境に依存せず、低い画面で英語のヒントが折り返す場合も調べる。
+    if (viewport.width === 414) await page.addStyleTag({ content: ".sheet-hint { letter-spacing: 0.12em; }" });
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator("#sheetHandle")).toBeVisible({ visible: viewport.width < viewport.height });
     for (const aspect of ["portrait", "landscape"] as const) {
       await chooseOption(page, "aspect", aspect);
       await expect(page.locator("#stage")).toHaveAttribute("data-aspect", aspect);
-      const problems = await page.evaluate(() => {
+      const problems = await page.evaluate((aspect) => {
         const issues: string[] = [];
         const controls = document.querySelectorAll(
           ".studio-back, #saveBtn, .aspect-switch label, #previewToggle, #previewSeek, #muteBtn, .sheet-tab, .thumb-remove",
@@ -73,12 +77,19 @@ test("compact controls remain separate and reachable with enlarged text", async 
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         if (box("#previewToggle").top < box("#stage").top) issues.push("play clipped");
         if (box("#previewToggle").bottom > box("#previewSeek").top) issues.push("play overlaps seek");
+        if (box("#previewSeek").right >= box("#muteBtn").left) issues.push("seek and mute need separate space");
+        const canvas = box(".stage-canvas");
+        const stage = box("#stage");
+        const ratio = aspect === "landscape" ? 16 / 9 : 9 / 16;
+        if (Math.abs(canvas.width - canvas.height * ratio) > 1 || Math.abs(canvas.height - stage.height) > 1) {
+          issues.push("movie distorted or clipped");
+        }
         if (box(".studio-back").right > box(".aspect-switch").left || box(".aspect-switch").right > box("#saveBtn").left) {
           issues.push("toolbar overlaps");
         }
         if (document.documentElement.scrollHeight > innerHeight) issues.push("page scrolls");
         return issues;
-      });
+      }, aspect);
       expect(problems, `${viewport.width}x${viewport.height} ${aspect}`).toEqual([]);
     }
   }
