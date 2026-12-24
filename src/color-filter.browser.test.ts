@@ -38,22 +38,25 @@ it("caches only the active source, invalidates on changes and frees its canvas",
   try {
     expect(cache.get(p.bitmap, "none")).toBe(p.bitmap);
     expect(read).not.toHaveBeenCalled();
-    const a = cache.get(p.bitmap, "dynamic") as HTMLCanvasElement;
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(cache.get(p.bitmap, "dynamic")).toBe(a);
-    expect(read).toHaveBeenCalledTimes(1);
-    const b = cache.get(p.bitmap, "film") as HTMLCanvasElement;
-    expect(a.width).toBe(0);
+    const a = cache.get(p.bitmap, "auto") as HTMLCanvasElement;
+    expect(read.mock.calls[0]).toEqual([0, 0, 128, 128]);
+    expect(read.mock.calls[1]).toEqual([0, 0, p.bitmap.width, p.bitmap.height]);
     expect(read).toHaveBeenCalledTimes(2);
-    const c = cache.get(q.bitmap, "film") as HTMLCanvasElement;
-    expect(b.width).toBe(0);
+    expect(cache.get(p.bitmap, "auto")).toBe(a);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(cache.get(p.bitmap, "none")).toBe(p.bitmap);
+    expect(a.width).toBe(0);
+    const b = cache.get(p.bitmap, "auto") as HTMLCanvasElement;
     expect(read).toHaveBeenCalledTimes(3);
-    expect(cache.get(undefined, "film")).toBeUndefined();
+    const c = cache.get(q.bitmap, "auto") as HTMLCanvasElement;
+    expect(b.width).toBe(0);
+    expect(read).toHaveBeenCalledTimes(5);
+    expect(cache.get(undefined, "auto")).toBeUndefined();
     expect(c.width).toBe(0);
-    const d = cache.get(p.bitmap, "dramatic") as HTMLCanvasElement;
+    const d = cache.get(p.bitmap, "auto") as HTMLCanvasElement;
     cache.get(p.bitmap, "none");
     expect(d.width).toBe(0);
-    const e = cache.get(p.bitmap, "dynamic") as HTMLCanvasElement;
+    const e = cache.get(p.bitmap, "auto") as HTMLCanvasElement;
     cache.clear();
     expect(e.width).toBe(0);
   } finally {
@@ -61,6 +64,34 @@ it("caches only the active source, invalidates on changes and frees its canvas",
     cache.clear();
     p.bitmap.close();
     q.bitmap.close();
+  }
+});
+
+it("reuses a graded, soft jump plate across poses and preview resolutions", async () => {
+  const p = await photo(1800, 1200);
+  const comp = createCompositor({ resolutionScale: 1 / 3, createKeyer: () => null });
+  const read = vi.spyOn(CanvasRenderingContext2D.prototype, "getImageData");
+  try {
+    const video = document.createElement("video");
+    const draw = (k: number, blur: "blur-strong" | "blur-weak" = "blur-strong", color: "auto" | "none" = "auto") =>
+      comp.draw(video, [p], { slots: [0, .5] }, k / 30, "jump", blur, undefined, "standard", color);
+    comp.setAspect("landscape");
+    draw(0);
+    for (let k = 1; k < 15; k++) draw(k);
+    comp.setResolutionScale(1);
+    draw(7);
+    const sizes = () => read.mock.calls.map(([, , w, h]) => [w, h]);
+    // One photo-wide analysis, one blurred plate. No 1080p readback even on export.
+    expect(sizes()).toEqual([[128, 128], [640, 360]]);
+    comp.setAspect("portrait");
+    draw(7);
+    draw(9, "blur-weak");
+    draw(12, "blur-weak", "none");
+    expect(sizes().slice(2)).toEqual([[360, 640], [720, 1280], [720, 1280]]);
+  } finally {
+    read.mockRestore();
+    p.bitmap.close();
+    comp.destroy();
   }
 });
 
@@ -115,8 +146,8 @@ describe("shared preview / WebCodecs photo processing", () => {
       putRgbaOnCanvas(copied, copied.getContext("2d")!, rgba);
       expect(maxDiff(pixels(copied), rgba.data), "RGBA canvas transfer").toBe(0);
       const video = document.createElement("video");
-      const draw = (comp: typeof preview, source: HTMLCanvasElement, blur: typeof IMAGE_FILTERS[number], color: typeof COLOR_FILTERS[number], time = 0.2) => {
-        comp.draw(video, [p], { slots: [0, 0.5] }, time, "zoom", blur, { source, width: 320, height: 180 }, "standard", color);
+      const draw = (comp: typeof preview, source: HTMLCanvasElement, blur: typeof IMAGE_FILTERS[number], color: typeof COLOR_FILTERS[number], time = 0.2, lighting = false) => {
+        comp.draw(video, [p], { slots: [0, 0.5] }, time, "zoom", blur, { source, width: 320, height: 180 }, "standard", color, lighting);
         return pixels(comp.canvas);
       };
       try {
@@ -146,12 +177,17 @@ describe("shared preview / WebCodecs photo processing", () => {
             if (color !== "none") expect(maxDiff(actual, original), label).toBeGreaterThan(0);
           }
         }
+        // 光・紙の陰影も初回と再描画、別の書き出し用 compositor で変化しない。
+        const lit = () => draw(preview, plate, "blur-strong", "auto", 0.2, true);
+        const first = lit();
+        expect(maxDiff(lit(), first), "stable light").toBe(0);
+        expect(maxDiff(draw(saved, plate, "blur-strong", "auto", 0.2, true), first), "same light on export").toBe(0);
         // 写真への白フラッシュを強制し、色処理が白に掛からないことを検査する。
         const flash = { ...swapFx(0.2, [0, 0.5], "zoom", aspect), flashAdd: 1, flashScreen: 1 };
         vi.mocked(swapFx).mockReturnValue(flash);
-        const whiteFlash = draw(preview, plate, "none", "none");
+        const whiteFlash = draw(preview, plate, "none", "none", 0.2, true);
         for (const color of COLOR_FILTERS) {
-          expect(maxDiff(draw(preview, plate, "none", color), whiteFlash), `${color}: white flash`).toBe(0);
+          expect(maxDiff(draw(preview, plate, "none", color, 0.2, true), whiteFlash), `${color}: white flash`).toBe(0);
         }
       } finally {
         preview.destroy();
@@ -208,4 +244,3 @@ describe("shared preview / WebCodecs photo processing", () => {
     }
   });
 });
-

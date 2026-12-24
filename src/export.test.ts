@@ -59,8 +59,8 @@ describe("offline export plan", () => {
     expect(scaleCanvasSize(1920, 1080, 1)).toEqual({ width: 1920, height: 1080 });
     expect(PREVIEW_RESOLUTION_SCALE).toBeLessThan(1);
     expect(scaleCanvasSize(1920, 1080, PREVIEW_RESOLUTION_SCALE)).toEqual({ width: 640, height: 360 });
-    expect(PREVIEW_FPS).toBe(24);
-    expect(PREVIEW_FPS).not.toBe(EXPORT_FPS);
+    expect(PREVIEW_FPS).toBe(30);
+    expect(PREVIEW_FPS).toBe(EXPORT_FPS);
   });
 
   it("muxes template-file audio so preview mute cannot silence a saved video", () => {

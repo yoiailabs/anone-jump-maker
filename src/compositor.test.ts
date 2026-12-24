@@ -27,6 +27,7 @@ import {
   JUMP_COVER_SCALE,
   JUMP_DROP_FRAC,
   JUMP_DROP_FRAC_PORTRAIT,
+  JUMP_REST_SHIFT_FRAC,
   LANDSCAPE_CHAR_SCALE,
   OUTPUTS,
   STAGE_MAX_REM,
@@ -115,7 +116,7 @@ describe("swap fx draw path", () => {
       expect(cut.y).toBeGreaterThan(still.y);
       expect(cut.w).toBeLessThan(still.w);
       // drop is a fraction of panel height; the shrink about the centre lowers the top edge further
-      expect(cut.y - still.y).toBeCloseTo(drop * h + (still.h - cut.h) / 2, 3);
+      expect(cut.y - still.y).toBeCloseTo((drop + JUMP_REST_SHIFT_FRAC * (at.scale - 1)) * h + (still.h - cut.h) / 2, 3);
       const cover = Math.max(w / 1920, h / 1080);
       expect(still.w).toBeCloseTo(1920 * cover * JUMP_COVER_SCALE, 3);
       expect(still.h).toBeCloseTo(1080 * cover * JUMP_COVER_SCALE, 3);
@@ -130,8 +131,8 @@ describe("swap fx draw path", () => {
     // both peaks are JUMP_DROP_FRAC of the frame's shorter side
     expect(portraitPx / OUTPUTS.portrait.width).toBeCloseTo(JUMP_DROP_FRAC, 6);
     expect(landscapePx / OUTPUTS.landscape.height).toBeCloseTo(JUMP_DROP_FRAC, 6);
-    expect(portraitPx).toBeCloseTo(189, 3);
-    expect(landscapePx).toBeCloseTo(189, 3);
+    expect(portraitPx).toBeCloseTo(190.08, 3);
+    expect(landscapePx).toBeCloseTo(190.08, 3);
     // preview and export both call compositor.draw, which threads the current aspect into swapFx
     expect(compositorSrc).toContain("swapFx(time, slots, swapStyle, mode)");
   });
@@ -165,7 +166,7 @@ describe("swap fx draw path", () => {
     const slots = [0, 0.5, 1.0];
     expect(swapFx(0.12, slots, "jump")).toEqual(swapFx(0.12, slots, "jump"));
     expect(swapFx(0.5, slots, "zoom")).toEqual(swapFx(0.5, slots, "zoom"));
-    expect(swapFx(0.12, slots, "jump").flashAdd).toBeCloseTo(0.3 * 0.01, 8);
+    expect(swapFx(0.12, slots, "jump").flashAdd).toBeCloseTo(0.26 * 0.1 ** 2.8, 8);
     expect(swapFx(4 * F, slots, "jump").flashAdd).toBe(0);
   });
 });
@@ -297,9 +298,8 @@ describe("frame boundary safety table", () => {
   const slots = [0, 0.5, 1];
   const roundedCut = templateCuts.slots[4]!;
   // 丸めた slot と実フレーム時刻の両方を通し、slot の許容を外す回帰も検出する。
-  // 実フレーム時刻の行は現行のずれもそのまま固定している。丸めで切り上がった slot では
-  // zoom の入れ替わりが1フレーム遅れ、jump のカット時に写真が縮まない（FRAME_EPS と jumpCycle の k < 0）。
-  // 時刻の出し方を変えてこの行が落ちたら、回帰か仕様の修正かをここで判断する。
+  // 小数第6位の丸めでカットが切り上がっても実フレームでジャンプが始まり、
+  // ズームの入れ替わりは1フレーム余計に遅れない。
   const frameCut = templateCuts.slotFrames[4]! / templateCuts.fps;
   const inputs = [
     { label: "start", slots, cut: 0, n: 0 },

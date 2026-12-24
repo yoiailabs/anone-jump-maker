@@ -88,6 +88,34 @@ test("on a small phone the primary actions open the picker without scrolling", a
   await expect(page.locator("#saveBtn")).toBeEnabled();
 });
 
+test("the recommended size follows orientation and a manual choice survives switching during preview", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/make");
+  await waitForAppReady(page);
+  await uploadPhoto(page, await jpegInput("switch.jpg"));
+  const stage = page.locator("#stage");
+  const toggle = page.locator("#previewToggle");
+  const character = page.locator('input[name="character"]:checked');
+  await expect(character).toHaveValue("standard");
+  await toggle.click();
+  await expect(stage).toHaveAttribute("aria-pressed", "true");
+  await showPreviewChrome(page);
+  // The 350 ms double-tap guard must never swallow a real pause → rotate → play.
+  await page.clock.setFixedTime(new Date("2026-01-01T00:00:00Z"));
+  await toggle.click();
+  await expect(stage).toHaveAttribute("aria-pressed", "false");
+  await chooseOption(page, "aspect", "landscape");
+  await expect(character).toHaveValue("1.2");
+  await toggle.click();
+  await expect(stage).toHaveAttribute("aria-pressed", "true", { timeout: 5_000 });
+  await chooseOption(page, "aspect", "portrait");
+  await expect(character).toHaveValue("standard");
+  await chooseOption(page, "character", "1.4");
+  await chooseOption(page, "aspect", "landscape");
+  await expect(character).toHaveValue("1.4");
+  await expect(stage).toHaveAttribute("aria-pressed", "true");
+});
+
 test("empty preview opens the photo picker and does not start playback", async ({ page }) => {
   await openStudio(page);
   const empty = page.locator("#studioEmpty");
@@ -109,11 +137,12 @@ test("loads a photo then previews, mutes, and switches aspect in Chromium and We
   await expect(page.locator("#previewSeek")).toBeEnabled();
   await expect(page.locator("#previewTime")).toHaveText(/\d+:\d{2}/);
   await expect(page.locator("#previewTransport")).toBeVisible();
-  await expect(page.locator("#previewDim")).toBeVisible();
+  // 編集中も動画全体に暗幕を重ねない。コントロールの背景だけで視認性を確保する。
+  await expect(page.locator("#previewDim")).toHaveCount(0);
   await expect(page.locator("#previewToggle")).toBeVisible();
   await expect(page.locator("#previewStatus")).toHaveAttribute("data-state", "stopped");
   await expect(page.locator("#previewStatus")).toHaveAttribute("aria-label", "停止中");
-  // 既定は縦。1280x720 の縦プレビューは細く、状態アイコンを省く（studio.css の 8.5rem 未満）。
+  // 既定は縦。狭いプレビューでは状態アイコンを省く。
   // アイコンは横の広いプレビューで確かめ、あとで縦へ戻す。
   await expect(page.locator('input[name="aspect"][value="portrait"]')).toBeChecked();
   await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "portrait");
@@ -122,10 +151,10 @@ test("loads a photo then previews, mutes, and switches aspect in Chromium and We
   await expect(page.locator(".preview-status-icon-pause")).toBeVisible();
   await expect(page.locator(".preview-status-icon-play")).toBeHidden();
   await expect(page.locator('input[name="aspect"][value="landscape"]')).toBeChecked();
-  // 向きはプレビューの下でいつでも選べる。編集シートは「写真」タブから、エフェクトは「うごき」タブ。
+  // 向きはプレビューの上でいつでも選べる。編集シートは「写真」タブから、エフェクトは「うごき」タブ。
   await expect(page.locator('#studioView input[name="aspect"][value="landscape"]')).toBeVisible();
   await expect(page.locator('.studio-sheet input[name="aspect"]')).toHaveCount(0);
-  await expect(page.locator('#studioView input[name="swap"][value="zoom"]')).toBeChecked();
+  await expect(page.locator('#studioView input[name="swap"][value="jump"]')).toBeChecked();
   await expect(page.locator('#studioView input[name="swap"][value="jump"]')).toBeHidden();
   await openEditorTab(page, "motion");
   await expect(page.locator('#studioView input[name="swap"][value="jump"]')).toBeVisible();
@@ -186,11 +215,11 @@ test("loads a photo then previews, mutes, and switches aspect in Chromium and We
   const jumpOption = page.locator('#studioView label:has(input[name="swap"][value="jump"])');
   await expect(zoomOption).toBeVisible();
   await expect(jumpOption).toBeVisible();
-  expect((await zoomOption.boundingBox())?.x ?? Number.POSITIVE_INFINITY).toBeLessThan(
-    (await jumpOption.boundingBox())?.x ?? 0,
+  expect((await jumpOption.boundingBox())?.x ?? Number.POSITIVE_INFINITY).toBeLessThan(
+    (await zoomOption.boundingBox())?.x ?? 0,
   );
-  await jumpOption.click();
-  await expect(page.locator('#studioView input[name="swap"][value="jump"]')).toBeChecked();
+  await zoomOption.click();
+  await expect(page.locator('#studioView input[name="swap"][value="zoom"]')).toBeChecked();
 
   await chooseOption(page, "filter", "blur-weak");
 
@@ -468,7 +497,7 @@ test("saves a short clip when an encoder plan exists, and explains when it does 
     const downloadPromise = page.waitForEvent("download", { timeout: 10_000 });
     await page.locator("#downloadExportBtn").click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/^anone-zoom-9x16\.(mp4|webm)$/);
+    expect(download.suggestedFilename()).toMatch(/^anone-jump-9x16-blur-strong-auto\.(mp4|webm)$/);
     await expectVideoDownload(download, 1080, 1920);
     await expect(page.locator("#exportStatus")).toHaveText("");
     await expect(page.locator("#saveFeedback")).toBeHidden();
@@ -561,7 +590,7 @@ test("download opens a file share sheet when the browser can share files", async
         }
       ).__fileShareCalls[0],
   );
-  expect(payload?.name).toMatch(/^anone-zoom-9x16\.(mp4|webm)$/);
+  expect(payload?.name).toMatch(/^anone-jump-9x16-blur-strong-auto\.(mp4|webm)$/);
   expect(payload?.type).toMatch(/^video\/(mp4|webm)$/);
   expect(payload?.size ?? 0).toBeGreaterThan(0);
   expect(payload?.text).toBe(SHARE_TEXT);
@@ -713,7 +742,7 @@ async function waitForExportOutcome(page: Page, locale: Locale = "ja"): Promise<
 }
 
 for (const locale of ["ja", "en"] as const) {
-  test(`${locale}: combines color filters and blur at 375px and names the saved clip`, async ({ page }) => {
+  test(`${locale}: combines automatic color, light and blur at 375px and names the saved clip`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     // A single cut keeps transition effects out of the photo/filter comparison.
     await page.route("**/official-assets/template/landscape-cuts.json", (route) => route.fulfill({
@@ -735,7 +764,16 @@ for (const locale of ["ja", "en"] as const) {
     });
     await uploadPhoto(page, { name: "striped-photo.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") });
     await expect(page.locator("#saveBtn")).toBeEnabled();
-    await expect(page.locator("#filterLabel")).toHaveText(locale === "ja" ? "ブラー" : "Blur");
+    await expect(page.locator("#filterLabel")).toHaveText(locale === "ja" ? "ぼかし" : "Blur");
+    await expect(page.locator('#color_filterLabel')).toHaveText(locale === "ja" ? "カラー" : "Color");
+    await expect(page.locator('input[name="filter"][value="blur-strong"]')).toBeChecked();
+    await expect(page.locator('input[name="color_filter"][value="auto"]')).toBeChecked();
+    await expect(page.locator('input[name="light"][value="on"]')).toBeChecked();
+    // Isolate each change from the recommended look and the cut pulse.
+    await chooseOption(page, "swap", "zoom");
+    await chooseOption(page, "light", "off");
+    await chooseOption(page, "filter", "none");
+    await chooseOption(page, "color_filter", "none");
     await expect(page.locator('input[name="filter"][value="none"]')).toBeChecked();
     await expect(page.locator('input[name="color_filter"][value="none"]')).toBeChecked();
     const canvas = page.locator("canvas.stage-canvas");
@@ -778,25 +816,30 @@ for (const locale of ["ja", "en"] as const) {
     const pausedTime = await video.evaluate((el: HTMLVideoElement) => el.currentTime);
     const original = await photoPixels();
 
-    await expect(page.locator('.studio-options input[name="color_filter"]')).toHaveCount(4);
+    await expect(page.locator('.studio-options input[name="color_filter"]')).toHaveCount(2);
     expect(await page.locator('input[name="color_filter"]').evaluateAll((inputs) =>
       inputs.map((input) => (input as HTMLInputElement).value),
-    )).toEqual(["none", "dynamic", "dramatic", "film"]);
+    )).toEqual(["auto", "none"]);
     await openEditorTab(page, "look");
-    await page.locator('label:has(input[name="color_filter"][value="film"])').click();
+    await page.locator('label:has(input[name="color_filter"][value="auto"])').click();
     await expect.poll(photoPixels).not.toEqual(original);
-    const film = await photoPixels();
+    const graded = await photoPixels();
+    await chooseOption(page, "light", "on");
+    await expect.poll(photoPixels).not.toEqual(graded);
+    await expect(page.locator('input[name="color_filter"][value="auto"]')).toBeChecked();
+    await chooseOption(page, "light", "off");
+    await expect.poll(photoPixels).toEqual(graded);
     await page.locator('label:has(input[name="color_filter"][value="none"])').click();
     await expect.poll(photoPixels).toEqual(original);
-    await page.locator('label:has(input[name="color_filter"][value="film"])').click();
-    await expect.poll(photoPixels).toEqual(film);
+    await page.locator('label:has(input[name="color_filter"][value="auto"])').click();
+    await expect.poll(photoPixels).toEqual(graded);
 
     await page.locator('label:has(input[name="filter"][value="blur-weak"])').click();
-    await expect.poll(photoPixels).not.toEqual(film);
+    await expect.poll(photoPixels).not.toEqual(graded);
     await page.locator('label:has(input[name="filter"][value="none"])').click();
-    await expect.poll(photoPixels).toEqual(film);
+    await expect.poll(photoPixels).toEqual(graded);
     await page.locator('label:has(input[name="filter"][value="blur-weak"])').click();
-    await expect.poll(photoPixels).not.toEqual(film);
+    await expect.poll(photoPixels).not.toEqual(graded);
     expect(await video.evaluate((el: HTMLVideoElement) => ({ time: el.currentTime, paused: el.paused, seeking: el.seeking })))
       .toEqual({ time: pausedTime, paused: true, seeking: false });
 
@@ -808,7 +851,7 @@ for (const locale of ["ja", "en"] as const) {
     await page.locator('label:has(input[name="aspect"][value="landscape"])').click();
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
     await expect(page.locator('input[name="filter"][value="blur-weak"]')).toBeChecked();
-    await expect(page.locator('input[name="color_filter"][value="film"]')).toBeChecked();
+    await expect(page.locator('input[name="color_filter"][value="auto"]')).toBeChecked();
     await disableFileSharing(page);
     await page.locator("#saveBtn").click();
     const outcome = await waitForExportOutcome(page, locale);
@@ -822,7 +865,7 @@ for (const locale of ["ja", "en"] as const) {
     const download = page.waitForEvent("download");
     await page.locator("#downloadExportBtn").click();
     const file = await download;
-    expect(file.suggestedFilename()).toMatch(/^anone-zoom-16x9-blur-weak-film\.(mp4|webm)$/);
+    expect(file.suggestedFilename()).toMatch(/^anone-zoom-16x9-blur-weak-auto\.(mp4|webm)$/);
     await expectVideoDownload(file, 1920, 1080);
   });
 }

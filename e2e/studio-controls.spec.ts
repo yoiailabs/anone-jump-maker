@@ -71,11 +71,11 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
       await box(page, "#stage"),
       await box(page, ".studio-sheet"),
     ];
-    // Next to the preview, never under the sheet.
+    // The switch shares the toolbar above the movie, never under the sheet.
+    expect(switchBox.y + switchBox.height).toBeLessThanOrEqual(stageBox.y + 0.5);
     if (sheetBox.x > stageBox.x + stageBox.width - 0.5) {
       expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(sheetBox.x + 0.5);
     } else {
-      expect(switchBox.y).toBeGreaterThanOrEqual(stageBox.y + stageBox.height - 0.5);
       expect(switchBox.y + switchBox.height).toBeLessThanOrEqual(sheetBox.y + 0.5);
     }
     expect(switchBox.height).toBeGreaterThanOrEqual(44);
@@ -108,9 +108,10 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
   test(`${size}: back asks first while editing; staying keeps the work, leaving starts over`, async ({ page }) => {
     await openEditor(page, viewport);
     // Choices away from the defaults, to see what stays and what is reset.
-    await chooseOption(page, "swap", "jump");
+    await chooseOption(page, "swap", "zoom");
     await chooseOption(page, "character", "1.4");
-    await chooseOption(page, "color_filter", "film");
+    await chooseOption(page, "color_filter", "none");
+    await chooseOption(page, "light", "off");
     await chooseOption(page, "filter", "blur-weak");
     await page.locator('label:has(input[name="aspect"][value="landscape"])').click();
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
@@ -129,7 +130,7 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
       await expect(page.locator("#studioView")).toBeVisible();
       await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "edit");
       await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(2);
-      await expectChecked({ swap: "jump", character: "1.4", color_filter: "film", filter: "blur-weak", aspect: "landscape" });
+      await expectChecked({ swap: "zoom", character: "1.4", color_filter: "none", light: "off", filter: "blur-weak", aspect: "landscape" });
       await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
     };
 
@@ -184,7 +185,7 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
     await expect(page.locator("#pickerLabel")).toHaveText(t("ja", "makerPickPhotos"));
     await expect(page.locator(".file-btn")).toBeVisible();
     await expect(page.locator("#studioEmpty")).toBeVisible();
-    await expectChecked({ swap: "zoom", character: "standard", color_filter: "none", filter: "none", aspect: "portrait" });
+    await expectChecked({ swap: "jump", character: "standard", color_filter: "auto", light: "on", filter: "blur-strong", aspect: "portrait" });
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "portrait");
     await expect(page.locator("#saveBtn")).toBeDisabled();
   });
@@ -301,7 +302,7 @@ test("the browser's back also starts over, and new photos come in on their own",
   await page.locator("#picker").setInputFiles(files);
   await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(2, { timeout: 20_000 });
   await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "edit");
-  await chooseOption(page, "swap", "jump");
+  await chooseOption(page, "swap", "zoom");
   await page.goBack();
   await expect(page.locator("#makerView")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
@@ -309,7 +310,7 @@ test("the browser's back also starts over, and new photos come in on their own",
   await expect(page.locator("#studioView")).toBeVisible();
   await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "pick");
   await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(0);
-  await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
+  await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
   await page.locator("#picker").setInputFiles(await jpegInput("c.jpg"));
   await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(1, { timeout: 20_000 });
   await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "edit");

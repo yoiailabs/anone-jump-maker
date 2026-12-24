@@ -12,7 +12,7 @@ import {
   playHeroLogoHop,
   prefersReducedMotion,
 } from "./hero-logo-hop.ts";
-import { JUMP_CYCLE_FRAMES, JUMP_DROP_FRAC, JUMP_RISE_FRAMES, JUMP_RISE_POW, jumpCycle } from "./layout.ts";
+import { JUMP_CYCLE_FRAMES, JUMP_DROP_FRAC, JUMP_RISE_FRAMES, jumpCycle } from "./layout.ts";
 
 function round4(value: number): number {
   const rounded = Math.round(value * 10000) / 10000;
@@ -20,8 +20,8 @@ function round4(value: number): number {
 }
 
 describe("hero logo hop", () => {
-  it("follows the jump cycle rise (power 2.3) and quadratic settle, flipped upward", () => {
-    expect(JUMP_RISE_POW).toBe(2.3);
+  it("follows the jump cycle measured rise and settle, flipped upward", () => {
+    expect(JUMP_DROP_FRAC).toBe(0.176);
     expect(JUMP_RISE_FRAMES).toBe(7);
     expect(HERO_LOGO_HOPS).toHaveLength(3);
     expect(HERO_LOGO_HOPS.map((hop) => hop.amplitudePx)).toEqual([16, 7, 2.5]);

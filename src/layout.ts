@@ -27,8 +27,8 @@ export const PORTRAIT_TEMPLATE = { width: 608, height: 1080 } as const;
 export const PORTRAIT_CHROMA_FRAME = { width: 1920, height: 1080 } as const;
 
 /**
- * `.stage` の max-width（styles.css と揃える）。
- * 縦 21rem / 横 26rem。クレジットの画面上の大きさはこの比で換算する。
+ * クレジットの縦横換算用の基準幅。実際の表示幅は画面に応じて変わるが、
+ * 保存される文字の大きさは端末やシートの開閉で変えない。
  */
 export const STAGE_MAX_REM = {
   portrait: 21,
@@ -84,19 +84,19 @@ export const PORTRAIT_STICKER_BOTTOM = 0.758;
 /**
  * テンプレは 30fps。切替エフェクトはフレーム単位で実測しているので、この値で時間→フレームに直す。
  * スロット時刻 S（landscape-cuts.json。縦横共通）は色分け Short utNIG60-li0 の色切替＝テンプレのポーズ切替フレーム。
- * ジャンプは S に新写真、ズームは縦横とも S+1 に新写真（S はブラー頂点）。
+ * ジャンプは専用の jumpSlots で即時、ズームは S（ブラー頂点）の後に新写真。
  */
 export const TEMPLATE_FPS = 30;
 
 /**
  * 切替エフェクトの系統。縦・横どちらでも選べる（2×2 の組み合わせ）。
- * - jump: 参考 Short（o1ROhNU0UNw）。写真がカットへ向かって沈み、カットで白フラッシュ＋跳ね戻る。
+ * - jump: MV のジャンプ区間。写真がカットへ向かって沈み、カットで白フラッシュ＋跳ね戻る。
  * - zoom: 参考投稿（hagikaze_sami）。出ていく写真が中心へ縮み、横ブラー＋RGB ずれで抜け、新写真が寄りから引く。
  */
 export type SwapStyle = "jump" | "zoom";
 
-/** 設定の並び。ズームを先頭（左）にし、初期選択もズーム。 */
-export const SWAP_STYLES = ["zoom", "jump"] as const;
+/** 設定の先頭が初期選択。 */
+export const SWAP_STYLES = ["jump", "zoom"] as const;
 
 export const DEFAULT_SWAP_STYLE: SwapStyle = SWAP_STYLES[0];
 
@@ -122,6 +122,8 @@ export function isSwapStyle(value: string): value is SwapStyle {
  */
 export type ImageFilter = "none" | "blur-strong" | "blur-weak";
 
+export const DEFAULT_IMAGE_FILTER: ImageFilter = "blur-strong";
+export const DEFAULT_LIGHTING = "on";
 export const IMAGE_FILTERS = ["none", "blur-weak", "blur-strong"] as const;
 
 export const IMAGE_FILTER_LABELS: Record<ImageFilter, string> = {
@@ -192,47 +194,22 @@ export function hasImageFilter(filter: ImageFilter): boolean {
   return filterBlurPx(filter, 100) > 0;
 }
 
-/*
- * ───────────── ジャンプ系（参考 Short o1ROhNU0UNw、30fps）─────────────
- * 本編 16:9 の写真を SIFT + RANSAC で同一ショットの静止フレーム（カット +7）に合わせて実測。
- * 8 カットでほぼ同じ値が出た（px は参考 360×640 の帯 203px 高に対する値）。
- *
- *   k(カットからのフレーム)  0     1     2     3     4     5     6     7 |  8    9    10   11   12   13   14
- *   dy(px, +が下)           35.4  24.4  15.9  9.7   5.1   2.1   0.5   0  | 0.3  1.5  4.9  8.6  13.7 19.7 27.0
- *   scale                   .947  .961  .972  .981  .989  .995  .998  1  | .999 .997 .995 .988 .981 .972 .960
- *
- * つまり新写真は「下にずれて少し小さい」状態で現れ、7 フレで元の位置へ跳ね戻り、
- * そこから次のカット（15 フレ＝1 拍）へ向かって二次曲線で再び沈む。1 クリップ＝1 サイクルで、
- * スロットが 14 フレなら沈み切る前に次のカットが来る。
- */
-
-/** 1 サイクル（1 拍）のフレーム数。 */
-export const JUMP_CYCLE_FRAMES = 15;
-
-/** カットから元の位置へ戻るまでのフレーム数。 */
-export const JUMP_RISE_FRAMES = 7;
-
-/** カット瞬間の下ずれ（本編パネル高さに対する比）。35.4 / 202.7。横はこの実測のまま。 */
-export const JUMP_DROP_FRAC = 0.175;
-
 /**
- * 向きごとのジャンプ縦振幅（パネル高さ比）。
- *
- * 見えの揺れは、視聴者から見たフレームの短辺に対する移動で揃える。
- * 実測 `JUMP_DROP_FRAC` は横のフレーム高さに対する比で、横の短辺は高さそのもの。
- * だからピーク移動 / 短辺 = 0.175。縦の短辺は幅なので、同じ比を高さ比へ直す。
- *
- *   dy = JUMP_DROP_FRAC × (shorterSide / frameHeight)
- *
- * 横: shorterSide = height → dy = 0.175。ピークは 1080×0.175 = 189px。
- * 縦: shorterSide / frameHeight = width / height = 1080/1920 = 9/16。
- *     dy = 0.175 × 1080/1920 = 0.0984375。ピークは 1080×0.175 = 189px
- *     （高さの 9.84%。同じ 0.175 のままだと 336px で、縦長フレームでは大きく見える）。
- *
- * カバー 1.32 と上寄せ 0.07 は、横の 17.5% 沈みでも端が出ない余白
- * （カット時の上 ≈ 2%）を前提にしている。縦の dy はそれより小さいので、
- * 被写体はその安全域の内側に残る。縮み（JUMP_SHRINK）は変えない。
+ * M-IayQIR0XA のジャンプ区間。24カットの背景をカット+7の画像に位置合わせし、
+ * 画面中央の鉛直移動（短辺比）と倍率の中央値を丸めたもの。30fpsの1拍分。
+ * 落下時、位置は8コマ目から変化するが、倍率は1コマ遅れて変化する。
  */
+export const JUMP_DROP_FRAC = 0.176;
+export const JUMP_SHRINK = 0.053;
+export const JUMP_RISE_FRAMES = 7;
+const JUMP_TRAVEL = [
+  JUMP_DROP_FRAC, .12, .0785, .0478, .0257, .0107, .0023, 0,
+  .0027, .011, .0247, .0435, .0673, .0973, .133, JUMP_DROP_FRAC,
+];
+const JUMP_SCALE = [1 - JUMP_SHRINK, .96, .9713, .981, .9887, .9946, .9984, 1];
+export const JUMP_CYCLE_FRAMES = JUMP_TRAVEL.length - 1;
+
+/** 縦横ともピークを短辺の17.6%に揃え、描画用の高さ比に直す。 */
 export function jumpDropFrac(mode: AspectMode = "landscape"): number {
   const { width, height } = OUTPUTS[mode];
   return JUMP_DROP_FRAC * (Math.min(width, height) / height);
@@ -241,30 +218,18 @@ export function jumpDropFrac(mode: AspectMode = "landscape"): number {
 /** 縦のカット瞬間の下ずれ。`jumpDropFrac("portrait")`。 */
 export const JUMP_DROP_FRAC_PORTRAIT = jumpDropFrac("portrait");
 
-/** カット瞬間の縮み。1 − 0.947。 */
-export const JUMP_SHRINK = 0.053;
-
-/** 戻りのイージング指数。位置は (1−k/7)^2.3、倍率は (1−k/7)^2 が実測に乗る。 */
-export const JUMP_RISE_POW = 2.3;
-export const JUMP_RISE_SCALE_POW = 2;
-
-/**
- * カット前 3 フレから立ち上がり、カット後 4 フレで消える白フラッシュ。
- * 前側は u² のイーズイン、後側は r² で減衰し、カット瞬間の加算 0.30 ＋スクリーン 0.20 は維持する。
- * 写真層のみ（キャラの黒線はほぼ黒のまま）。ピークは実測の画素マッピング
- * 45→150 / 75→175 / 105→200 / 135→220 を基準にしている。
- */
+/** 背景上の輝度上昇の中央値（約 +99, +47, +16, +2）に合成後の発光を合わせる。 */
 export const JUMP_FLASH_IN_FRAMES = 3;
 export const JUMP_FLASH_FRAMES = 4;
-export const JUMP_FLASH_ADD = 0.3;
+export const JUMP_FLASH_ADD = 0.26;
 export const JUMP_FLASH_SCREEN = 0.2;
 /** キャラを含む全面にごく薄く乗る白（黒線が 0→約 14 に上がる分）。 */
 export const JUMP_FLASH_GLOBAL = 0.06;
 
 /**
- * 参考ではカット瞬間（下ずれ 17.5%・縮み 5.3%）でも本編上端まで写真が詰まっている。
+ * 参考ではカット瞬間（下ずれ 17.6%・縮み 5.3%）でも本編上端まで写真が詰まっている。
  * 写真を大きめに cover し、静止位置を少し上に寄せて、沈んでも隙間が出ないようにする。
- *   上余白（カット時）= (0.947×1.32 − 1)/2 + 0.07 − 0.175 ≈ 0.02 ≥ 0
+ *   上余白（カット時）= (0.947×1.32 − 1)/2 + 0.07×0.947 − 0.176 ≈ 0.02 ≥ 0
  *   下余白（静止時）  = (1.32 − 1)/2 − 0.07 = 0.09 ≥ 0
  */
 export const JUMP_COVER_SCALE = 1.32;
@@ -544,8 +509,15 @@ export function rectToUvBottomLeft(rect: Rect, canvasW: number, canvasH: number)
   return [rect.x / canvasW, 1 - (rect.y + rect.h) / canvasH, rect.w / canvasW, rect.h / canvasH];
 }
 
-/** フレーム境界の比較に使う許容（フレーム単位）。時刻の丸めで 0.99999 になった 1 フレを 1 とみなす。 */
 const FRAME_EPS = 1e-6;
+
+// カット時刻は小数第6位まで。30fps で最大 0.000015 フレの丸めだけを戻し、
+// シーク中のサブフレームや縦ズームの時間倍率はそのままにする。
+function frameDelta(seconds: number): number {
+  const frames = seconds * TEMPLATE_FPS;
+  const whole = Math.round(frames);
+  return Math.abs(frames - whole) < 2e-5 ? whole : frames;
+}
 
 /** `time` が属するスロット（先頭は 0）とその開始時刻。`slotForTime` と同じ 1e-4 の許容。 */
 function slotAt(time: number, slots: readonly number[]): { start: number; index: number } {
@@ -563,34 +535,26 @@ function slotAt(time: number, slots: readonly number[]): { start: number; index:
   return { start, index };
 }
 
-/**
- * ジャンプ系の写真の位置と倍率。k = カットからのフレーム（小数可）。
- * 0..7 で跳ね戻り、7..15 で二次曲線で沈む。15 以降（長いスロット）は沈み切った位置で待つ。
- * 先頭スロットもテンプレ開始をカットとして同じサイクルを踏む（参考 Short は 0 秒からこの動き）。
- * 縦振幅だけ向きで変える（縦は JUMP_DROP_FRAC_PORTRAIT）。縮みのカーブは共通。
- */
+function interpolate(samples: readonly number[], t: number): number {
+  const i = Math.floor(t);
+  const a = samples[i]!;
+  return a + ((samples[i + 1] ?? a) - a) * (t - i);
+}
+
+/** 14フレの拍は途中で次のカットへ。長い拍や末尾は次の着地点で止める。 */
 export function jumpCycle(k: number, mode: AspectMode = "landscape"): { scale: number; dy: number } {
-  const drop = jumpDropFrac(mode);
   if (k < 0) return { scale: 1, dy: 0 };
-  if (k < JUMP_RISE_FRAMES - FRAME_EPS) {
-    const r = 1 - k / JUMP_RISE_FRAMES;
-    return {
-      scale: 1 - JUMP_SHRINK * r ** JUMP_RISE_SCALE_POW,
-      dy: drop * r ** JUMP_RISE_POW,
-    };
-  }
-  const v = clamp01((k - JUMP_RISE_FRAMES) / (JUMP_CYCLE_FRAMES - JUMP_RISE_FRAMES));
-  if (v < FRAME_EPS) return { scale: 1, dy: 0 };
+  const t = Math.min(k, JUMP_CYCLE_FRAMES);
   return {
-    scale: 1 - JUMP_SHRINK * v * v,
-    dy: drop * v * v,
+    scale: interpolate(JUMP_SCALE, Math.min(t, JUMP_CYCLE_FRAMES - t, JUMP_RISE_FRAMES)),
+    dy: interpolate(JUMP_TRAVEL, t) * (jumpDropFrac(mode) / JUMP_DROP_FRAC),
   };
 }
 
-/** ジャンプ系のフラッシュ包絡。前 3 フレで立ち上がり、k=0 で 1、後 4 フレで 0。前側は u²、後側は r²。 */
+/** 先行光は残しつつ、直前のコマはピークの約3%に抑える。 */
 export function jumpFlashEnvelope(k: number): number {
-  const u = k < 0 ? clamp01((k + JUMP_FLASH_IN_FRAMES) / JUMP_FLASH_IN_FRAMES) : clamp01(1 - k / JUMP_FLASH_FRAMES);
-  return u * u;
+  if (k < 0) return clamp01(1 + k / JUMP_FLASH_IN_FRAMES) ** 9;
+  return clamp01(1 - k / JUMP_FLASH_FRAMES) ** 2.8;
 }
 
 /** ズーム系の出ていく写真の倍率。τ = S からのフレーム（−3..0 で縮む、0..1 は縮み切った値で待つ）。 */
@@ -649,14 +613,14 @@ export function swapFx(
     return { ...NO_FX, plateSlot: 0, scale: 1, dy: 0, cutIndex: 0 };
   }
   const { start, index } = slotAt(time, slots);
-  const k = (time - start) * TEMPLATE_FPS;
+  const k = Math.max(0, frameDelta(time - start));
 
   if (style === "jump") {
-    // 参考 Short は 0 秒の先頭スロットも同じサイクル＋フラッシュで始まる。
+    // 先頭スロットも同じサイクル＋フラッシュで始まる。
     const motion = jumpCycle(k, mode);
     // 次の実在するカットだけ先行発光する。短い間隔では減衰と立ち上がりの大きい方を使う。
     const next = slots[index + 1];
-    const upcoming = next === undefined ? 0 : jumpFlashEnvelope((time - next) * TEMPLATE_FPS);
+    const upcoming = next === undefined ? 0 : jumpFlashEnvelope(frameDelta(time - next));
     const env = Math.max(jumpFlashEnvelope(k), upcoming);
     return {
       ...NO_FX,
@@ -673,7 +637,7 @@ export function swapFx(
   // zoom: 横の実測 τ をそのまま使う。縦はカットからの実フレームを ZOOM_PORTRAIT_TIME_SCALE で割ってから、
   // 同じ分岐（縮み・S+1 の写真入れ替わり・寄り）に入れる。振幅は分岐の中で変わらない。
   const next = slots[index + 1];
-  const untilNext = next === undefined ? Number.POSITIVE_INFINITY : (next - time) * TEMPLATE_FPS;
+  const untilNext = next === undefined ? Number.POSITIVE_INFINITY : frameDelta(next - time);
   const kRef = zoomReferenceTau(k, mode);
   const untilNextRef = zoomReferenceTau(untilNext, mode);
   if (index > 0 && kRef < ZOOM_SWAP_DELAY_FRAMES - FRAME_EPS) {

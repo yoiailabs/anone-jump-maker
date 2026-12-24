@@ -10,14 +10,14 @@ import {
 } from "./helpers.ts";
 import { inspectOptions } from "./options-layout.js";
 
-const filmSelector = 'input[name="color_filter"][value="film"]';
+const lastColorSelector = 'input[name="color_filter"][value="none"]';
 const filterFrame = '.studio-option-row:has(input[name="color_filter"]) .option-scroll-frame';
 
-// 編集シートのタブごとの radio 行。向き（aspect）はシートの外、プレビュー下の切り替えにある。
+// 編集シートのタブごとの radio 行。向き（aspect）はシートの外、上部のツールバーにある。
 const TAB_ROWS: Record<EditorTab, string[]> = {
   photos: [],
   motion: ["swap", "character"],
-  look: ["color_filter", "filter"],
+  look: ["color_filter", "light", "filter"],
 };
 
 async function expectRevealed(input: Locator) {
@@ -35,11 +35,19 @@ async function openEditor(page: Page) {
   await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "edit");
 }
 
+// Short labels normally fit. Force only the color row to overflow to exercise
+// native keyboard navigation, clipped labels and both edge fades independently.
+const enlargedLayout = `
+  html { font-size: 130% !important; }
+  #studioView ${filterFrame} .option-scroll { max-width: 9rem; }
+  #studioView ${filterFrame} label { min-width: 6rem; }
+`;
+
 async function openEnlarged(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/make");
   await waitForAppReady(page);
-  await page.addStyleTag({ content: "html { font-size: 130% !important; }" });
+  await page.addStyleTag({ content: enlargedLayout });
   await page.evaluate(() => document.fonts.ready);
   await openEditor(page);
   await openEditorTab(page, "look");
@@ -97,15 +105,16 @@ for (const { locale, width, fontSize } of layoutCases) {
       }
     }
     // シートはプレビューに重ならない。
-    const gap = await page.evaluate(() =>
-      document.querySelector(".studio-sheet")!.getBoundingClientRect().top -
-      document.querySelector("#stage")!.getBoundingClientRect().bottom,
-    );
+    const gap = await page.evaluate(() => {
+      const sheet = document.querySelector(".studio-sheet")!.getBoundingClientRect();
+      const stage = document.querySelector("#stage")!.getBoundingClientRect();
+      return Math.max(sheet.top - stage.bottom, sheet.left - stage.right);
+    });
     expect(gap).toBeGreaterThanOrEqual(0);
   });
 }
 
-test("only overflowing rows scroll, show edge fades and reveal the selected film without moving the page", async ({ page }) => {
+test("only overflowing rows scroll, show edge fades and reveal the selected color option without moving the page", async ({ page }) => {
   await openEnlarged(page);
   const frame = page.locator(filterFrame);
   const scroller = frame.locator(".option-scroll");
@@ -135,22 +144,22 @@ test("only overflowing rows scroll, show edge fades and reveal the selected film
   await expect(frame).toHaveAttribute("data-fade-end", "true");
   await scroller.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
   await expect(frame).toHaveAttribute("data-fade-end", "false");
-  await page.locator('label:has(input[name="color_filter"][value="film"])').click();
-  await expect(page.locator(filmSelector)).toBeChecked();
-  await expectRevealed(page.locator(filmSelector));
+  await page.locator('label:has(input[name="color_filter"][value="none"])').click();
+  await expect(page.locator(lastColorSelector)).toBeChecked();
+  await expectRevealed(page.locator(lastColorSelector));
   const pageY = await page.evaluate(() => window.scrollY);
   // Programmatic setting uses the same change contract as app integrations.
-  await page.locator('input[name="color_filter"][value="none"]').evaluate((input: HTMLInputElement) => {
+  await page.locator('input[name="color_filter"][value="auto"]').evaluate((input: HTMLInputElement) => {
     input.checked = true;
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await expect(frame).toHaveAttribute("data-fade-start", "false");
   await expect(frame).toHaveAttribute("data-fade-end", "true");
-  await page.locator(filmSelector).evaluate((input: HTMLInputElement) => {
+  await page.locator(lastColorSelector).evaluate((input: HTMLInputElement) => {
     input.checked = true;
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await expectRevealed(page.locator(filmSelector));
+  await expectRevealed(page.locator(lastColorSelector));
   await expect(frame).toHaveAttribute("data-fade-start", "true");
   await expect(frame).toHaveAttribute("data-fade-end", "false");
   expect(await page.evaluate(() => window.scrollY)).toBe(pageY);
@@ -163,7 +172,9 @@ test("native arrow keys move checked focus into view with an unclipped ring and 
   await openEnlarged(page);
   const inputs = page.locator('input[name="color_filter"]');
   await inputs.first().focus();
-  for (let i = 1; i < 4; i++) {
+  const count = await inputs.count();
+  expect(count).toBe(2);
+  for (let i = 1; i < count; i++) {
     await page.keyboard.press("ArrowRight");
     await expect(inputs.nth(i)).toBeChecked();
     await expect(inputs.nth(i)).toBeFocused();
@@ -175,7 +186,7 @@ test("native arrow keys move checked focus into view with an unclipped ring and 
   }
   // WebKit stops at the group's end; use native leftward movement rather than
   // imposing Chromium's wraparound behavior on every browser.
-  for (let i = 2; i >= 0; i--) {
+  for (let i = count - 2; i >= 0; i--) {
     await page.keyboard.press("ArrowLeft");
     await expect(inputs.nth(i)).toBeChecked();
     await expect(inputs.nth(i)).toBeFocused();
@@ -184,53 +195,110 @@ test("native arrow keys move checked focus into view with an unclipped ring and 
   await expect(page.locator(`${filterFrame} .option-scroll`)).toHaveCSS("scroll-behavior", "auto");
 });
 
-test("initial programmatic selection before boot reveals film", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => {
+async function selectBeforeBoot(page: Page, name: string, value: string) {
+  await page.addInitScript(({ name, value }) => {
     const query = Element.prototype.querySelectorAll;
     Element.prototype.querySelectorAll = function (this: Element, selector: string) {
       const result = query.call(this, selector);
-      if (this.id === "app" && selector === 'input[name="color_filter"]') {
-        (Array.from(result).find((node) => (node as HTMLInputElement).value === "film") as HTMLInputElement).checked = true;
+      if (this.id === "app" && selector === `input[name="${name}"]`) {
+        this.querySelector<HTMLInputElement>(`${selector}[value="${value}"]`)!.checked = true;
         Element.prototype.querySelectorAll = query;
       }
       return result;
     } as typeof query;
-  });
+  }, { name, value });
+}
+
+test("initial landscape uses the recommended size without a change event", async ({ page }) => {
+  await selectBeforeBoot(page, "aspect", "landscape");
   await page.goto("/make");
   await waitForAppReady(page);
-  await expect(page.locator(filmSelector)).toBeChecked();
+  await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
+  await expect(page.locator('input[name="character"]:checked')).toHaveValue("1.2");
+});
+
+test("initial programmatic selection before boot reveals the last color option", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await selectBeforeBoot(page, "color_filter", "none");
+  await page.goto("/make");
+  await waitForAppReady(page);
+  await expect(page.locator(lastColorSelector)).toBeChecked();
   // The selection made while the look tab was hidden is revealed when it opens.
   await openEditor(page);
   await openEditorTab(page, "look");
-  await expectRevealed(page.locator(filmSelector));
+  await expectRevealed(page.locator(lastColorSelector));
   // Resizing/reflow must keep the selection visible too.
-  await page.addStyleTag({ content: "html { font-size: 130% !important; }" });
-  await expectRevealed(page.locator(filmSelector));
+  await page.addStyleTag({ content: enlargedLayout });
+  await expectRevealed(page.locator(lastColorSelector));
 });
 
-test("back navigation restores landscape, jump and film and reveals the restored choice", async ({ page }) => {
+test("back navigation restores landscape, zoom and ungraded color and reveals the restored choice", async ({ page }) => {
   await openEnlarged(page);
   // 既定は縦。既定でない横を選び、戻ってきたときに横のままかを見る。
   await chooseOption(page, "aspect", "landscape");
-  await chooseOption(page, "swap", "jump");
+  await chooseOption(page, "swap", "zoom");
   await openEditorTab(page, "look");
   await page.locator(`${filterFrame} .option-scroll`).evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-  await page.locator('label:has(input[name="color_filter"][value="film"])').click();
+  await page.locator('label:has(input[name="color_filter"][value="none"])').click();
   await page.goto("/privacy");
   await page.goBack();
   await waitForAppReady(page);
-  await page.addStyleTag({ content: "html { font-size: 130% !important; }" });
+  await page.addStyleTag({ content: enlargedLayout });
   await expect(page.locator('input[name="aspect"][value="landscape"]')).toBeChecked();
-  await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
-  await expect(page.locator(filmSelector)).toBeChecked();
+  await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
+  await expect(page.locator(lastColorSelector)).toBeChecked();
   await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
   // Photos live only in memory; without the back/forward cache they are picked again.
   if ((await page.locator("#studioView").getAttribute("data-phase")) === "pick") await openEditor(page);
   await openEditorTab(page, "look");
-  await expectRevealed(page.locator(filmSelector));
+  await expectRevealed(page.locator(lastColorSelector));
   for (const tab of ["motion", "look"] as const) {
     await openEditorTab(page, tab);
     await expect.poll(async () => (await page.evaluate(inspectOptions)).issues).toEqual([]);
   }
+  const character = page.locator('input[name="character"]:checked');
+  await expect(character).toHaveValue("1.2");
+  await chooseOption(page, "aspect", "portrait");
+  await expect(character).toHaveValue("standard");
 });
+
+test("starting over clears the manual character size even on a revisited history entry", async ({ page }) => {
+  await page.goto("/");
+  await waitForAppReady(page);
+  await page.locator("#toStudio").click();
+  await openEditor(page);
+  await chooseOption(page, "character", "1.4");
+  await page.goBack();
+  await expect(page.locator("#makerView")).toBeVisible();
+  await page.goForward();
+  await expect(page.locator("#studioView")).toBeVisible();
+  await page.goto("/privacy");
+  await page.goBack();
+  await waitForAppReady(page);
+  await openEditor(page);
+  const character = page.locator('input[name="character"]:checked');
+  await expect(character).toHaveValue("standard");
+  await chooseOption(page, "aspect", "landscape");
+  await expect(character).toHaveValue("1.2");
+});
+
+for (const [aspect, size, other] of [["portrait", "standard", "landscape"], ["landscape", "1.2", "portrait"]] as const) {
+  test(`back navigation restores an explicit character size of ${size} even when recommended`, async ({ page }) => {
+    await page.goto("/make");
+    await waitForAppReady(page);
+    await openEditor(page);
+    await chooseOption(page, "aspect", aspect);
+    // Choose standard again after a change, or tap the already checked landscape size.
+    if (size === "standard") await chooseOption(page, "character", "1.4");
+    await chooseOption(page, "character", size);
+    await page.goto("/privacy");
+    await page.goBack();
+    await waitForAppReady(page);
+    if ((await page.locator("#studioView").getAttribute("data-phase")) === "pick") await openEditor(page);
+    const character = page.locator('input[name="character"]:checked');
+    await expect(page.locator("#stage")).toHaveAttribute("data-aspect", aspect);
+    await expect(character).toHaveValue(size);
+    await chooseOption(page, "aspect", other);
+    await expect(character).toHaveValue(size);
+  });
+}

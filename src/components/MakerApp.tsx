@@ -34,19 +34,16 @@ const PhotoThumbs = lazy(async () => {
 function PreviewChrome({ locale }: { locale: Locale }) {
   const { playing, enabled } = useSyncExternalStore(subscribePreviewChrome, getPreviewChrome, getPreviewChrome);
   return (
-    <>
-      <div className="preview-dim" id="previewDim" />
-      <Button
-        variant="site"
-        type="button"
-        id="previewToggle"
-        className="preview-toggle btn ghost"
-        disabled={!enabled}
-        aria-pressed={playing ? "true" : "false"}
-        aria-label={t(locale, playing ? "previewPause" : "previewPlay")}
-        dangerouslySetInnerHTML={{ __html: playPauseButtonHtml(playing, locale) }}
-      />
-    </>
+    <Button
+      variant="site"
+      type="button"
+      id="previewToggle"
+      className="preview-toggle btn ghost"
+      disabled={!enabled}
+      aria-pressed={playing ? "true" : "false"}
+      aria-label={t(locale, playing ? "previewPause" : "previewPlay")}
+      dangerouslySetInnerHTML={{ __html: playPauseButtonHtml(playing, locale) }}
+    />
   );
 }
 
@@ -90,9 +87,9 @@ type MakerAppProps = {
 };
 
 type OptionRowSpec = readonly [
-  id: "swap" | "filter" | "blur" | "character",
+  id: "swap" | "filter" | "blur" | "light" | "character",
   labelKey: MessageKey,
-  name: "swap" | "color_filter" | "filter" | "character",
+  name: "swap" | "color_filter" | "filter" | "light" | "character",
 ];
 
 // 編集シートのタブごとの並び。radio の name/value は boot が読むので変えない。
@@ -104,6 +101,7 @@ const PANEL_ROWS = {
   ],
   look: [
     ["filter", "studioOptionFilter", "color_filter"],
+    ["light", "studioOptionLight", "light"],
     ["blur", "studioOptionBlur", "filter"],
   ],
 } as const satisfies Record<Exclude<StudioTab, "photos">, readonly OptionRowSpec[]>;
@@ -187,6 +185,7 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
   const exportActions = useRef<ExportActions | null>(null);
   const landingLogoRef = useRef<HTMLImageElement>(null);
   const options = useSyncExternalStore(subscribeOptions, getOptions, getInitialOptions);
+  const initial = getInitialOptions();
   const optionChoices = {
     aspect: ASPECT_MODES.map((value) => ({
       value,
@@ -194,16 +193,20 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
       defaultChecked: value === DEFAULT_ASPECT,
     })),
     swap: [
-      { value: "zoom", label: t(locale, "makerZoom"), defaultChecked: DEFAULT_SWAP_STYLE === "zoom" },
       { value: "jump", label: t(locale, "makerJump"), defaultChecked: DEFAULT_SWAP_STYLE === "jump" },
+      { value: "zoom", label: t(locale, "makerZoom"), defaultChecked: DEFAULT_SWAP_STYLE === "zoom" },
     ],
     filter: COLOR_FILTERS.map((value) => ({
-      value, label: colorFilterLabel(value, locale), defaultChecked: value === "none",
+      value, label: colorFilterLabel(value, locale), defaultChecked: value === initial.color_filter,
     })),
+    light: [
+      { value: "on", label: t(locale, "makerLightOn"), defaultChecked: initial.light === "on" },
+      { value: "off", label: t(locale, "makerLightOff"), defaultChecked: initial.light === "off" },
+    ],
     blur: [
-      { value: "none", label: t(locale, "makerFilterNone"), defaultChecked: true },
-      { value: "blur-weak", label: t(locale, "makerBlurWeak") },
-      { value: "blur-strong", label: t(locale, "makerBlurStrong") },
+      { value: "none", label: t(locale, "makerFilterNone"), defaultChecked: initial.filter === "none" },
+      { value: "blur-weak", label: t(locale, "makerBlurWeak"), defaultChecked: initial.filter === "blur-weak" },
+      { value: "blur-strong", label: t(locale, "makerBlurStrong"), defaultChecked: initial.filter === "blur-strong" },
     ],
     character: [
       { value: "standard", label: t(locale, "makerCharacterStandard"), defaultChecked: true },

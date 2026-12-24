@@ -21,11 +21,11 @@ export function softwareBlurPasses(px: number): number {
 }
 
 type BlurBuffers = { tmp: Float32Array; work: Float32Array };
-// scratchごとに保持し、別のプレビューや書き出しと作業領域を共有しない。
-const workspaces = new WeakMap<HTMLCanvasElement, BlurBuffers>();
+// 処理を担当する面や写真キャッシュごとに保持し、別のプレビューや書き出しと作業領域を共有しない。
+const workspaces = new WeakMap<object, BlurBuffers>();
 
-export function releaseSoftwareBlurBuffers(scratch: HTMLCanvasElement): void {
-  workspaces.delete(scratch);
+export function releaseSoftwareBlurBuffers(owner: object): void {
+  workspaces.delete(owner);
 }
 
 /**
@@ -69,6 +69,16 @@ export function boxBlurRgba(
   data.set(work);
 }
 
+/** 画面単位と静止プレートのどちらでも、処理する面ごとに作業領域を再利用する。 */
+export function blurImage(image: ImageData, radius: number, passes: number, owner: object): void {
+  let buffers = workspaces.get(owner);
+  if (!buffers || buffers.work.length !== image.data.length) {
+    buffers = { tmp: new Float32Array(image.data.length), work: new Float32Array(image.data.length) };
+    workspaces.set(owner, buffers);
+  }
+  boxBlurRgba(image.data, image.width, image.height, radius, passes, buffers);
+}
+
 export function applySoftwareBlur(
   target: HTMLCanvasElement,
   targetCtx: CanvasRenderingContext2D,
@@ -94,6 +104,8 @@ export function applySoftwareBlur(
   scratchCtx.globalAlpha = 1;
   scratchCtx.globalCompositeOperation = "copy";
   scratchCtx.imageSmoothingEnabled = true;
+  // 二段縮小時の高周波の折り返しを抑える（WebKit で周期6pxの縞が明滅）。
+  scratchCtx.imageSmoothingQuality = down === .25 ? "medium" : "low";
   scratchCtx.drawImage(target, 0, 0, stageW, stageH);
   while (stageW > sw || stageH > sh) {
     const nextW = Math.max(sw, Math.ceil(stageW / 2));
@@ -105,12 +117,7 @@ export function applySoftwareBlur(
   const radius = softwareBlurRadius(px);
   try {
     const image = scratchCtx.getImageData(0, 0, sw, sh);
-    let buffers = workspaces.get(scratch);
-    if (!buffers || buffers.work.length !== image.data.length) {
-      buffers = { tmp: new Float32Array(image.data.length), work: new Float32Array(image.data.length) };
-      workspaces.set(scratch, buffers);
-    }
-    boxBlurRgba(image.data, sw, sh, radius, softwareBlurPasses(px), buffers);
+    blurImage(image, radius, softwareBlurPasses(px), scratch);
     scratchCtx.putImageData(image, 0, 0);
   } catch {
     // 汚染キャンバスなど readback できないときは縮小のまま戻し、それでもボケる
@@ -122,7 +129,8 @@ export function applySoftwareBlur(
   targetCtx.imageSmoothingEnabled = true;
   // 端の拡大も半径に比例させ、プレビューだけ固定2pxで広がるのを避ける。
   // 縮小しない経路は同寸で戻し、極小の拡大でも生じる補間誤差を避ける。
-  const pad = down === 1 ? 0 : px * 0.35;
+  // 小数位置に戻すと WebKit で同じ画像の補間値が再利用時に揺れる。
+  const pad = down === 1 ? 0 : Math.round(px * 0.35);
   targetCtx.drawImage(scratch, 0, 0, sw, sh, -pad, -pad, w + pad * 2, h + pad * 2);
 }
 

@@ -1,5 +1,5 @@
 import { syncOptions } from "./options-store.ts";
-import { normalizeColorFilter, type ColorFilter } from "./color-filter.ts";
+import { DEFAULT_COLOR_FILTER, normalizeColorFilter, type ColorFilter } from "./color-filter.ts";
 import {
   GENERATE_CANCEL_EVENT,
   GENERATE_FAIL_EVENT,
@@ -30,7 +30,10 @@ import {
 import {
   DEFAULT_ASPECT,
   DEFAULT_CHARACTER_SIZE,
+  DEFAULT_IMAGE_FILTER,
+  DEFAULT_LIGHTING,
   DEFAULT_SWAP_STYLE,
+  JUMP_RISE_FRAMES,
   isAspectMode,
   isCharacterSize,
   isImageFilter,
@@ -89,7 +92,7 @@ import { reportError } from "./sentry.ts";
 import { canShareFiles, shareVideoFile, videoFileForShare } from "./share.ts";
 import { setFeedbackState, type FeedbackPlace } from "./feedback-store.ts";
 import { isolateVolatileChrome, setTextIfChanged } from "./translate-guard.ts";
-import type { CutTimeline } from "./timeline.ts";
+import { slotsForStyle, type CutTimeline } from "./timeline.ts";
 
 type StatusKind = "idle" | "busy" | "error";
 
@@ -155,6 +158,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   let previewTracked = false;
   let previewMuted = PREVIEW_MUTED_DEFAULT;
   let playbackBusy = false;
+  let openingPose: "pending" | "poster" | "off" = "pending";
   let playGen = 0;
   let suppressPlayUntil = 0;
   let stopLoop: (() => void) | null = null;
@@ -193,23 +197,26 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   const aspectInputs = [...root.querySelectorAll<HTMLInputElement>('input[name="aspect"]')];
   const swapInputs = [...root.querySelectorAll<HTMLInputElement>('input[name="swap"]')];
   const filterInputs = [...root.querySelectorAll<HTMLInputElement>('input[name="filter"]')];
+  const lightInputs = [...root.querySelectorAll<HTMLInputElement>('input[name="light"]')];
+  let lighting = (checkedNamedValue(lightInputs, "light") ?? DEFAULT_LIGHTING) === "on";
   const colorFilterInputs = [...root.querySelectorAll<HTMLInputElement>('input[name="color_filter"]')];
   const colorFilterValue = checkedNamedValue(colorFilterInputs, "color_filter");
-  let colorFilter: ColorFilter = normalizeColorFilter(colorFilterValue);
+  let colorFilter: ColorFilter = normalizeColorFilter(colorFilterValue ?? DEFAULT_COLOR_FILTER);
   for (const input of colorFilterInputs) input.checked = input.value === colorFilter;
   const characterInputs = [...root.querySelectorAll<HTMLInputElement>('input[name="character"]')];
-
-  syncOptions(root);
 
   const aspectValue = checkedNamedValue(aspectInputs, "aspect");
   const swapValue = checkedNamedValue(swapInputs, "swap");
   const filterValue = checkedNamedValue(filterInputs, "filter");
-  const characterValue = checkedNamedValue(characterInputs, "character");
   let mode: AspectMode = aspectValue && isAspectMode(aspectValue) ? aspectValue : DEFAULT_ASPECT;
   let swapStyle: SwapStyle = swapValue && isSwapStyle(swapValue) ? swapValue : DEFAULT_SWAP_STYLE;
-  let imageFilter: ImageFilter = filterValue && isImageFilter(filterValue) ? filterValue : "none";
-  let characterSize: CharacterSize =
-    characterValue && isCharacterSize(characterValue) ? characterValue : DEFAULT_CHARACTER_SIZE;
+  let imageFilter: ImageFilter = filterValue && isImageFilter(filterValue) ? filterValue : DEFAULT_IMAGE_FILTER;
+  // 復元された radio だけでは推奨値と手動選択を区別できない。手動の値だけを履歴のこの項目に残す。
+  const recommendedCharacterSize = (): CharacterSize => mode === "landscape" ? "1.2" : DEFAULT_CHARACTER_SIZE;
+  const savedSize: unknown = history.state?.manualCharacterSize;
+  let manualCharacterSize = typeof savedSize === "string" && isCharacterSize(savedSize) ? savedSize : null;
+  let characterSize = manualCharacterSize ?? recommendedCharacterSize();
+  const stageScale = () => previewResolutionScale(mode, stage.clientWidth, window.devicePixelRatio);
   const video = createTemplateVideo(mode);
   stage.dataset.aspect = mode;
   document.body.append(video);
@@ -241,7 +248,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       .then(({ createCompositor }) => {
         const created = createCompositor({
           locale,
-          resolutionScale: previewResolutionScale(mode),
+          resolutionScale: stageScale(),
           createKeyer: benchFlags.forceCpuKeying ? () => null : undefined,
         });
         if (mode !== DEFAULT_ASPECT) created.setAspect(mode);
@@ -308,6 +315,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     }
     syncOptions(root);
   };
+  syncCharacterRadios(characterSize);
 
   const photosLocked = () => recording || photosBusy;
 
@@ -381,6 +389,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     for (const input of filterInputs) {
       input.disabled = recording;
     }
+    for (const input of lightInputs) input.disabled = recording;
     for (const input of colorFilterInputs) {
       input.disabled = recording;
     }
@@ -401,7 +410,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     const timing = benchFlags.bench || watchPreview;
     const started = timing ? performance.now() : 0;
     const cuts = timeline();
-    compositor.draw(video, photos, cuts, time, swapStyle, imageFilter, character, characterSize, colorFilter);
+    compositor.draw(video, photos, cuts, time, swapStyle, imageFilter, character, characterSize, colorFilter, lighting);
     const duration = timing ? performance.now() - started : 0;
     if (benchFlags.bench) {
       if (paintClockStart === 0) paintClockStart = started;
@@ -421,6 +430,26 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     if (watchPreview && studioTrace.wantsPaintSample() && video.paused !== true) {
       studioTrace.notePaintSample(duration);
     }
+  };
+
+  // 最初の白い 1 コマでは色を選べず、頭しか映らない。写真と動画が揃ったら
+  // 同じプレイヤーで最初の頂点を一度だけ見せる。追加・並べ替えでは頭出ししない。
+  const showOpeningPose = () => {
+    if (openingPose !== "pending" || recording || !canUse() || !video.paused) return;
+    const cuts = timeline();
+    const slots = slotsForStyle(cuts, swapStyle);
+    const time = (JUMP_RISE_FRAMES + .25) / (cuts.fps || EXPORT_FPS);
+    if (swapStyle !== "jump" || slots !== cuts.jumpSlots || !(slots[1] > time && video.duration > time)) return;
+    openingPose = "poster";
+    const session = photoSession;
+    const show = () => {
+      if (openingPose !== "poster" || session !== photoSession || recording) return;
+      paint();
+      syncSeek();
+      refreshButtons();
+    };
+    // ポスターは任意。シークできなくても読み込めたフレームのまま編集を続ける。
+    void seekVideo(video, time).then(show, show);
   };
 
   const applyPhotoOrder = (ids: readonly string[]) => {
@@ -462,7 +491,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     return {
       keying: compositor?.keying ?? "cpu",
       forcedCpu: benchFlags.forceCpuKeying,
-      resolutionScale: compositor?.resolutionScale() ?? previewResolutionScale(mode),
+      resolutionScale: compositor?.resolutionScale() ?? stageScale(),
       aspect: mode,
       ...debug,
       paints,
@@ -491,6 +520,26 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       },
     });
   }
+
+  // 回転、シートの開閉、DPR 変更。保存中にキャンバスを縮めない。
+  const resizePreview = () => {
+    if (!compositor || recording || !photos.length || !stage.clientWidth) return;
+    const scale = stageScale();
+    if (scale === compositor.resolutionScale()) return;
+    compositor.setResolutionScale(scale);
+    paint();
+  };
+  let resizeFrame = 0;
+  const schedulePreviewSize = () => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      resizePreview();
+    });
+  };
+  const stageObserver = new ResizeObserver(schedulePreviewSize);
+  stageObserver.observe(stage);
+  window.addEventListener("resize", schedulePreviewSize);
 
   const haltLoop = () => {
     stopLoop?.();
@@ -538,6 +587,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   const startPlayback = async (fromStart: boolean, entry: "user" | "aspect_resume" = "user") => {
     if (recording || playbackBusy || !canUse()) return;
     if (!fromStart && Date.now() < suppressPlayUntil) return;
+    const fromPoster = openingPose === "poster";
+    openingPose = "off";
     // await より前。play() がジェスチャの外に出ると WebKit は拒否し、ミュート解除でも戻らない。
     applyPreviewMute();
     playbackBusy = true;
@@ -546,7 +597,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     const attempt = studioTrace.beginPreviewStart({
       trigger: previewStartTrigger({
         aspectResume: entry === "aspect_resume",
-        fromStart,
+        fromStart: fromStart || fromPoster,
         ended: video.ended,
         currentTime: video.currentTime,
         duration: durationAtStart,
@@ -592,6 +643,9 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       }
       const playSpan = studioTrace.openPreviewChild("preview.play_request");
       try {
+        // 最初だけ 0 秒へ。load() し直さず、ジェスチャ内で再生する。シーク直後は
+        // Chromium の readyState が下がるので、操作を有効にした後で頭出しする。
+        if (fromPoster) video.currentTime = 0;
         await video.play();
         playSpan?.end("success");
       } catch (error) {
@@ -638,6 +692,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   const scrubTo = (time: number) => {
     if (recording || !Number.isFinite(time)) return;
     if (isPreviewPlaying() || playbackBusy) pausePlayback();
+    openingPose = "off";
+    suppressPlayUntil = 0; // シーク後の再生は停止ボタンの二重タップではない。
     const gen = ++seekGen;
     // 追い越されたシークは currentTime がずれて「シークがタイムアウトしました」になる。
     // 待ちを捨てる。タイマーの再試行はしない（背面タブではタイマーが止まる）。
@@ -840,6 +896,10 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     stopWatchingReactions = null;
     if (view === "studio") {
       if (enteringStudio) {
+        // トップで編集を破棄した後、進む・戻るで同じ履歴項目に入り直しても新規扱い。
+        if (!firstPaint && history.state?.manualCharacterSize) {
+          history.replaceState({ ...history.state, manualCharacterSize: null }, "");
+        }
         const entry = studioEntered ? "reopen" : "initial";
         studioEntered = true;
         studioTrace.beginPreviewOpen({
@@ -876,6 +936,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
 
   const applyAspect = (next: AspectMode) => {
     if (next === mode) return;
+    // 向きを変えた後の再生は、停止ボタンの二重タップではない。
+    suppressPlayUntil = 0;
     const inPreview = activeView === "studio";
     const wasPlaying = inPreview && isPreviewPlaying();
     // 縦も横も同じ landscape.mp4。読み直すと currentTime が 0 に戻り、
@@ -896,9 +958,15 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       previewTracked = false;
     }
     mode = next;
-    compositor?.setAspect(mode);
-    if (!recording) compositor?.setResolutionScale(previewResolutionScale(mode));
     stage.dataset.aspect = mode;
+    // 横は公開テンプレートの比率（約1.23倍）に近い既存の1.2倍を採用。
+    // 縦は標準で左右が収まる。一度サイズを選んだら向きを変えても維持する。
+    if (!manualCharacterSize) {
+      characterSize = recommendedCharacterSize();
+      syncCharacterRadios(characterSize);
+    }
+    compositor?.setAspect(mode);
+    if (!recording) compositor?.setResolutionScale(stageScale());
     syncAspectRadios(mode);
     video.dataset.templateSrc = TEMPLATES[mode].video;
     video.dataset.templateAudio = TEMPLATES[mode].audio;
@@ -930,6 +998,15 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     studioTrace.onPreviewStop("settings");
     imageFilter = next;
     syncFilterRadios(imageFilter);
+    paint();
+  };
+
+  const applyLighting = (next: boolean) => {
+    for (const input of lightInputs) input.checked = input.value === (next ? "on" : "off");
+    syncOptions(root);
+    if (next === lighting) return;
+    studioTrace.onPreviewStop("settings");
+    lighting = next;
     paint();
   };
 
@@ -970,10 +1047,13 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     clearFeedback("save");
     applyAspect(DEFAULT_ASPECT);
     applySwap(DEFAULT_SWAP_STYLE);
-    applyFilter("none");
-    applyColor("none");
+    applyFilter(DEFAULT_IMAGE_FILTER);
+    applyColor(DEFAULT_COLOR_FILTER);
+    applyLighting(DEFAULT_LIGHTING === "on");
+    manualCharacterSize = null;
     applyCharacterSize(DEFAULT_CHARACTER_SIZE);
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA && video.currentTime > 0) scrubTo(0);
+    openingPose = "pending";
     paint();
     refreshButtons();
   };
@@ -982,6 +1062,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     void (async () => {
       if (recording) return;
       await ensureTimelines();
+      if (recording) return;
+      showOpeningPose();
       paint();
       refreshButtons();
       if (!recording && photos.length === 0) syncSeek();
@@ -1066,6 +1148,12 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     });
   }
 
+  for (const input of lightInputs) {
+    input.addEventListener("change", () => {
+      if (!recording && input.checked) applyLighting(input.value === "on");
+    });
+  }
+
   for (const input of colorFilterInputs) {
     input.addEventListener("change", () => {
       if (recording || !input.checked) return;
@@ -1074,10 +1162,15 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   }
 
   for (const input of characterInputs) {
-    input.addEventListener("change", () => {
-      if (recording || !input.checked || !isCharacterSize(input.value)) return;
+    const selectSize = () => {
+      if (recording || !input.checked || !isCharacterSize(input.value) || manualCharacterSize === input.value) return;
+      manualCharacterSize = input.value;
       applyCharacterSize(input.value);
-    });
+      history.replaceState({ ...history.state, manualCharacterSize }, "");
+    };
+    // チェック済みの推奨値を選んだときは change が発火しない。
+    input.addEventListener("click", selectSize);
+    input.addEventListener("change", selectSize);
   }
 
   const rejectPhotos = (reason: string) => {
@@ -1122,6 +1215,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       await compositorReady;
       await ensureTimelines();
       if (session !== photoSession) return;
+      showOpeningPose();
       paint();
       if (added.length === 0) {
         rejectPhotos("decode");
@@ -1230,11 +1324,17 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   });
   window.addEventListener("pagehide", (event) => {
     studioTrace.onPageHide(event.persisted);
+    if (!event.persisted) {
+      stageObserver.disconnect();
+      cancelAnimationFrame(resizeFrame);
+      window.removeEventListener("resize", schedulePreviewSize);
+    }
   });
 
   const startSave = async () => {
     if (recording || sharingExport || photos.length === 0) return;
     studioTrace.onGenerationStart();
+    openingPose = "off";
     recording = true;
     stopPlayback();
     // ここでは muted を変えない。offscreen の video を false から true に戻すと、WebKit は seeked を出さない。
@@ -1306,7 +1406,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     } finally {
       studioTrace.finishExportIfOpen("error");
       exportAbort = null;
-      compositor?.setResolutionScale(previewResolutionScale(mode));
+      compositor?.setResolutionScale(stageScale());
       recording = false;
       playing = false;
       previewTracked = false;

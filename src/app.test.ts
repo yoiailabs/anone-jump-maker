@@ -80,7 +80,7 @@ describe("preview save CTA", () => {
     expect(makerSrc).not.toContain('id="restartBtn"');
     expect(makerSrc).toContain('id="previewToggle"');
     expect(makerSrc).toContain('id="previewStatus"');
-    expect(makerSrc).toContain('className="preview-dim"');
+    expect(makerSrc).not.toContain('className="preview-dim"');
     expect(makerSrc).toContain('id="muteBtn"');
     expect(makerSrc).not.toContain('id="playBtn"');
     expect(makerSrc).not.toContain('id="modalPlayBtn"');
@@ -119,12 +119,12 @@ describe("preview save CTA", () => {
     expect(makerSrc).toContain('id="previewSaveHint"');
     expect(makerSrc).toContain('id="studioHome"');
     expect(makerSrc).not.toContain("anone-logo-stacked");
-    expect(makerSrc.indexOf('value: "zoom"')).toBeLessThan(makerSrc.indexOf('value: "jump"'));
-    expect(makerSrc).toContain('defaultChecked: DEFAULT_SWAP_STYLE === "zoom"');
+    expect(makerSrc.indexOf('value: "jump"')).toBeLessThan(makerSrc.indexOf('value: "zoom"'));
+    expect(makerSrc).toContain('defaultChecked: DEFAULT_SWAP_STYLE === "jump"');
     expect(appSrc).toContain("? swapValue : DEFAULT_SWAP_STYLE");
     expect(makerSrc.indexOf('["aspect", "studioOptionAspect"')).toBeLessThan(makerSrc.indexOf('["swap", "studioOptionEffect"'));
     expect(makerSrc.indexOf('["swap", "studioOptionEffect"')).toBeLessThan(makerSrc.indexOf('["filter", "studioOptionFilter"'));
-    // タブ順: 写真（向き）→ うごき（エフェクト・キャラ）→ 見た目（フィルター・ブラー）。
+    // タブ順: 写真（向き）→ うごき（エフェクト・キャラ）→ 見た目（自動カラー・光・ぼかし）。
     expect(makerSrc.indexOf('["swap", "studioOptionEffect"')).toBeLessThan(
       makerSrc.indexOf('["character", "studioOptionCharacter"'),
     );
@@ -238,7 +238,7 @@ describe("preview save CTA", () => {
 
   it("feeds portrait and landscape zoom timing through the shared preview and export draw", () => {
     expect(compositorSrc).toContain("swapFx(time, slots, swapStyle, mode)");
-    expect(appSrc).toContain("compositor.draw(video, photos, cuts, time, swapStyle, imageFilter, character, characterSize, colorFilter)");
+    expect(appSrc).toContain("compositor.draw(video, photos, cuts, time, swapStyle, imageFilter, character, characterSize, colorFilter, lighting)");
     expect(appSrc).toContain("draw: paint");
   });
 });

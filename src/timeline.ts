@@ -1,7 +1,11 @@
+import type { SwapStyle } from "./layout.ts";
+
 export type CutTimeline = {
   duration: number;
   /** 各スロットの開始秒（frame/fps）。 */
   slots: number[];
+  /** MV の写真の切り替わりに合わせたジャンプ専用の開始秒。 */
+  jumpSlots?: number[];
   fps?: number;
   /** `slots` と同じ拍のテンプレフレーム番号（参考用）。 */
   slotFrames?: number[];
@@ -12,7 +16,11 @@ export type CutTimeline = {
 };
 
 /** compositor に渡す最小限。写真は渡した配列の順で出す。 */
-export type SlotTimeline = Pick<CutTimeline, "slots">;
+export type SlotTimeline = Pick<CutTimeline, "slots" | "jumpSlots">;
+
+export function slotsForStyle({ slots, jumpSlots }: SlotTimeline, style: SwapStyle): readonly number[] {
+  return style === "jump" && jumpSlots?.length === slots.length ? jumpSlots : slots;
+}
 
 /**
  * 参考テンプレ（色分け動画 utNIG60-li0）の色順。32 カットに 10 色が

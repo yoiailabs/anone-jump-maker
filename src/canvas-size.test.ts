@@ -48,6 +48,23 @@ describe("PREVIEW_RESOLUTION_SCALE", () => {
     expect(previewResolutionScale("portrait")).toBe(PORTRAIT_PREVIEW_RESOLUTION_SCALE);
   });
 
+  it("uses the displayed width and pixel density, in stable 16:9 steps capped at the export resolution", () => {
+    expect(previewResolutionScale("portrait", 300, 2)).toBe(2 / 3);
+    expect(previewResolutionScale("landscape", 460, 2)).toBe(1 / 2);
+    expect(previewResolutionScale("portrait", 520, 2)).toBe(1);
+    expect(previewResolutionScale("landscape", 1100, 2)).toBe(1);
+    expect(previewResolutionScale("portrait", 0, 3)).toBe(1 / 3);
+    expect(previewResolutionScale("portrait", NaN, 2)).toBe(1 / 3);
+    for (const mode of ["portrait", "landscape"] as const) {
+      for (const width of [120, 248, 346, 391, 550, 708, 839, 1366]) {
+        const scale = previewResolutionScale(mode, width, 2);
+        expect(OUTPUTS[mode].width * scale).toBeGreaterThanOrEqual(Math.min(width * 2, OUTPUTS[mode].width));
+        expect(OUTPUTS[mode].width * scale % 2).toBe(0);
+        expect(OUTPUTS[mode].height * scale % 2).toBe(0);
+      }
+    }
+  });
+
   it("matches preview pixels and leaves export at full size", () => {
     expect(outputSize("portrait")).toEqual({ width: 1080, height: 1920 });
     expect(outputSize("landscape")).toEqual({ width: 1920, height: 1080 });

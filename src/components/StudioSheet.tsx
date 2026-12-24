@@ -40,6 +40,7 @@ export function StudioSheet({
   const [offset, setOffset] = useState(0);
   const drag = useRef<{ y: number; id: number; moved: boolean } | null>(null);
   const swallowClickUntil = useRef(0);
+  const handleRef = useRef<HTMLButtonElement>(null);
   const tabRefs = useRef<Partial<Record<StudioTab, HTMLButtonElement | null>>>({});
 
   // 写真を選び直して編集に入るたび、最初の形（開いた「写真」）から始める。
@@ -110,6 +111,7 @@ export function StudioSheet({
       </h2>
       {/* 読み上げ名は見えているヒントから始め、区切りのあとに操作の説明を足す（WCAG 2.5.3）。 */}
       <button
+        ref={handleRef}
         type="button"
         className="sheet-handle"
         id="sheetHandle"
@@ -121,8 +123,10 @@ export function StudioSheet({
         onPointerMove={onPointerMove}
         onPointerUp={(event) => endDrag(event, true)}
         onPointerCancel={(event) => endDrag(event, false)}
-        onClick={() => {
+        onClick={(event) => {
           if (performance.now() < swallowClickUntil.current) return;
+          // クリックでボタンにフォーカスしないブラウザでも、たたむときに行き先を失わない。
+          event.currentTarget.focus({ preventScroll: true });
           setOpen(!open);
         }}
       >
@@ -141,6 +145,12 @@ export function StudioSheet({
               aria-label={t(locale, "studioTabs")}
               hidden={!editing}
               onKeyDown={(event) => {
+                // WebKit が通常のボタンを飛ばす設定でも、タブからハンドルへ戻れるようにする。
+                if (event.key === "Tab" && event.shiftKey && !side) {
+                  event.preventDefault();
+                  handleRef.current?.focus({ preventScroll: true });
+                  return;
+                }
                 const next = tabForKey(event.key, tab);
                 if (!next) return;
                 event.preventDefault();

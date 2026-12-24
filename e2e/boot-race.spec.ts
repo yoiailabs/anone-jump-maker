@@ -53,7 +53,7 @@ test("binds controls and the picker before landscape-cuts.json returns", async (
   await expect(page.locator("#landingHashtags")).toHaveText(SHARE_TEXT);
 
   await openStudio(page);
-  // 向きは写真を選んだあとのプレビューの下にある。cuts が返る前でも選べる（既定の縦から横へ）。
+  // 向きは写真を選んだあとのプレビューの上にある。cuts が返る前でも選べる（既定の縦から横へ）。
   await page.locator("#picker").setInputFiles(PHOTO_FILE.path);
   await page.locator('#studioView label:has(input[name="aspect"][value="landscape"])').click();
 

@@ -175,8 +175,8 @@ describe("messages", () => {
     expect(t("ko", "studioOptions")).toBe("옵션");
     expect(t("zh", "studioOptions")).toBe("选项");
     expect(t("ja", "studioOptionAspect")).toBe("向き");
-    expect(t("ja", "studioOptionEffect")).toBe("エフェクト");
-    expect(t("ja", "studioOptionFilter")).toBe("フィルター");
+    expect(t("ja", "studioOptionEffect")).toBe("動き");
+    expect(t("ja", "studioOptionFilter")).toBe("カラー");
     expect(t("ja", "studioOptionCharacter")).toBe("キャラサイズ");
     expect(t("en", "studioOptionAspect")).toBe("Aspect");
     expect(t("en", "studioOptionCharacter")).toBe("Character size");

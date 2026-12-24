@@ -43,24 +43,25 @@ function stubQueuedRaf() {
 }
 
 describe("PAINT_CLOCK", () => {
-  it("is the media element's currentTime, not a wall clock", () => {
-    expect(PAINT_CLOCK).toBe("video.currentTime");
+  it("is the presented media time, not a wall clock", () => {
+    expect(PAINT_CLOCK).toBe("mediaTime");
   });
 });
 
 describe("PREVIEW_FPS", () => {
-  it("is 24 and leaves export at 30", () => {
-    expect(PREVIEW_FPS).toBe(24);
-    expect(PREVIEW_FRAME_INTERVAL).toBeCloseTo(1 / 24, 10);
+  it("follows the template cadence without changing export", () => {
+    expect(PREVIEW_FPS).toBe(30);
+    expect(PREVIEW_FRAME_INTERVAL).toBeCloseTo(1 / 30, 10);
     expect(EXPORT_FPS).toBe(30);
-    expect(PREVIEW_FPS).not.toBe(EXPORT_FPS);
+    expect(PREVIEW_FPS).toBe(EXPORT_FPS);
   });
 });
 
 describe("shouldPaintPreviewFrame", () => {
   it("paints the first frame and after a preview interval", () => {
     expect(shouldPaintPreviewFrame(0, Number.NaN)).toBe(true);
-    expect(shouldPaintPreviewFrame(1 / 30, 0)).toBe(false);
+    expect(shouldPaintPreviewFrame(1 / 60, 0)).toBe(false);
+    expect(shouldPaintPreviewFrame(1 / 30, 0)).toBe(true);
     expect(shouldPaintPreviewFrame(PREVIEW_FRAME_INTERVAL, 0)).toBe(true);
   });
 
@@ -92,7 +93,7 @@ describe("startVideoPaintLoop", () => {
       });
       expect(paints).toBe(1);
       expect(pending).toHaveLength(1);
-      video.currentTime = 1 / 30;
+      video.currentTime = 1 / 60;
       pending.shift()?.();
       expect(paints).toBe(1);
       expect(pending).toHaveLength(1);
@@ -108,37 +109,72 @@ describe("startVideoPaintLoop", () => {
     }
   });
 
-  it("throttles ~30fps presented frames to 24fps while playing", () => {
-    const pending: Array<() => void> = [];
+  it("uses the presented timestamp for every 30fps pose even when currentTime runs ahead", () => {
+    const pending: ((now: number, metadata: { mediaTime: number }) => void)[] = [];
     const video = {
       currentTime: 0,
       paused: false,
-      requestVideoFrameCallback(cb: () => void) {
+      requestVideoFrameCallback(cb: typeof pending[number]) {
         pending.push(cb);
         return pending.length;
       },
-      cancelVideoFrameCallback() {
-        pending.length = 0;
-      },
     };
-    const restore = stubRaf();
+    const { rafs, restore } = stubQueuedRaf();
     try {
-      let paints = 0;
-      const stop = startVideoPaintLoop(video as unknown as HTMLVideoElement, () => {
-        paints += 1;
-      });
-      expect(paints).toBe(1);
-      video.currentTime = 1 / 30;
-      pending.shift()?.();
-      expect(paints).toBe(1);
-      video.currentTime = 1 / 24;
-      pending.shift()?.();
-      expect(paints).toBe(2);
-      video.currentTime = 1 / 24 + 1 / 30;
-      pending.shift()?.();
-      expect(paints).toBe(2);
+      const paints: number[] = [];
+      const stop = startVideoPaintLoop(video as unknown as HTMLVideoElement, (t) => paints.push(t));
+      for (let i = 1; i <= 90; i++) {
+        const mediaTime = Math.round(i / 30 * 1e6) / 1e6;
+        video.currentTime = mediaTime + .012;
+        pending.shift()?.(0, { mediaTime });
+        video.currentTime += .016;
+        rafs.shift()?.();
+        expect(paints.at(-1)).toBeCloseTo(i / 30, 6);
+      }
+      expect(paints).toHaveLength(91);
+      // A stalled callback stream must not freeze the watchdog.
+      video.currentTime += .2;
+      rafs.shift()?.();
+      expect(paints).toHaveLength(92);
       stop();
     } finally {
+      restore();
+    }
+  });
+
+  it.each(["watchdog stall", "manual seek"])("keeps the first presented cut after an off-grid %s paint", (source) => {
+    const pending: ((now: number, metadata: { mediaTime: number }) => void)[] = [];
+    const video = {
+      currentTime: source === "manual seek" ? .490 : 0,
+      paused: source === "manual seek",
+      requestVideoFrameCallback(cb: typeof pending[number]) {
+        pending.push(cb);
+        return pending.length;
+      },
+    };
+    const { rafs, restore } = stubQueuedRaf();
+    const paints: number[] = [];
+    const stop = startVideoPaintLoop(video as unknown as HTMLVideoElement, (t) => paints.push(t));
+    try {
+      if (source === "watchdog stall") {
+        video.currentTime = .412;
+        pending.shift()?.(0, { mediaTime: .400 });
+        video.currentTime = .490;
+        rafs.shift()?.();
+      }
+      expect(paints.at(-1)).toBe(.490);
+      video.paused = false;
+      video.currentTime = .532;
+      pending.shift()?.(0, { mediaTime: .500 });
+      expect(paints.at(-1)).toBe(.500);
+
+      video.currentTime = .549;
+      pending.shift()?.(0, { mediaTime: .516667 });
+      video.currentTime = .565;
+      pending.shift()?.(0, { mediaTime: .533333 });
+      expect(paints.slice(-3)).toEqual([.490, .500, .533333]);
+    } finally {
+      stop();
       restore();
     }
   });
@@ -223,7 +259,7 @@ describe("startVideoPaintLoop", () => {
     }
   });
 
-  it("watchdog skips sub-interval playback steps and paints after 1/24s", () => {
+  it("watchdog skips sub-interval playback steps and paints after 1/30s", () => {
     const { rafs, restore } = stubQueuedRaf();
     const video = { currentTime: 0, paused: false };
     try {
@@ -231,7 +267,7 @@ describe("startVideoPaintLoop", () => {
       const stop = startVideoPaintLoop(video as HTMLVideoElement, () => {
         paints += 1;
       });
-      video.currentTime = 1 / 30;
+      video.currentTime = 1 / 60;
       rafs.shift()?.();
       expect(paints).toBe(1);
       video.currentTime = PREVIEW_FRAME_INTERVAL;
@@ -252,7 +288,7 @@ describe("startVideoPaintLoop", () => {
         paints += 1;
       });
       expect(paints).toBe(1);
-      video.currentTime = 1 / 30;
+      video.currentTime = 1 / 60;
       pending.shift()?.();
       expect(paints).toBe(1);
       video.currentTime = PREVIEW_FRAME_INTERVAL;

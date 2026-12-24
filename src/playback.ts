@@ -1,11 +1,11 @@
 /** Composition clock: never wall time or a frame counter. */
-export const PAINT_CLOCK = "video.currentTime" as const;
+export const PAINT_CLOCK = "mediaTime" as const;
 
 /**
  * Preview compose rate. Export/save uses `EXPORT_FPS` (30) on the offline
  * path and is independent of this value.
  */
-export const PREVIEW_FPS = 24;
+export const PREVIEW_FPS = 30;
 
 export const PREVIEW_FRAME_INTERVAL = 1 / PREVIEW_FPS;
 
@@ -23,7 +23,7 @@ export function shouldPaintPreviewFrame(
   if (!Number.isFinite(lastPaintTime)) return true;
   if (extras.paused) return true;
   const sincePaint = currentTime - lastPaintTime;
-  if (sincePaint < 0 || sincePaint >= PREVIEW_FRAME_INTERVAL) return true;
+  if (sincePaint < 0 || sincePaint >= PREVIEW_FRAME_INTERVAL - 1e-6) return true;
   if (Number.isFinite(extras.lastSeenTime)) {
     const step = currentTime - extras.lastSeenTime!;
     if (step < 0 || step > PREVIEW_FRAME_INTERVAL) return true;
@@ -34,15 +34,18 @@ export function shouldPaintPreviewFrame(
 /**
  * Paint presented video frames (rVFC), rate-limited to `PREVIEW_FPS`.
  * An rAF watchdog also paints when `currentTime` moved but rVFC did not fire
- * (headless / background). The paint callback must read `video.currentTime` itself.
+ * (headless / background). Use the same timestamp as the decoded pose;
+ * the media clock can already be one frame ahead at the time of the callback.
  */
-export function startVideoPaintLoop(video: HTMLVideoElement, paint: () => void): () => void {
+export function startVideoPaintLoop(video: HTMLVideoElement, paint: (time: number) => void): () => void {
   const media = video as VideoWithFrameCallback;
   let raf = 0;
   let rvfc = 0;
   let running = true;
-  let lastSeenTime = Number.NaN;
-  let lastPaintTime = Number.NaN;
+  // An off-grid currentTime paint must never throttle a decoded frame.
+  const fallback = { lastSeenTime: Number.NaN, lastPaintTime: Number.NaN };
+  const presented = { ...fallback };
+  let lastCallbackClock = video.currentTime;
 
   const clearScheduled = () => {
     if (raf) {
@@ -55,24 +58,29 @@ export function startVideoPaintLoop(video: HTMLVideoElement, paint: () => void):
     }
   };
 
-  const runPaint = () => {
-    const time = video.currentTime;
-    const due = shouldPaintPreviewFrame(time, lastPaintTime, {
+  const runPaint = (clock: number, mediaTime?: number) => {
+    const hasFrameTime = typeof mediaTime === "number" && Number.isFinite(mediaTime);
+    const time = hasFrameTime ? mediaTime : clock;
+    const cadence = hasFrameTime ? presented : fallback;
+    const due = shouldPaintPreviewFrame(time, cadence.lastPaintTime, {
       paused: video.paused === true,
-      lastSeenTime,
+      lastSeenTime: cadence.lastSeenTime,
     });
-    lastSeenTime = time;
+    fallback.lastSeenTime = clock;
+    if (hasFrameTime) presented.lastSeenTime = time;
     if (!due) return;
-    lastPaintTime = time;
-    paint();
+    fallback.lastPaintTime = clock;
+    if (hasFrameTime) presented.lastPaintTime = time;
+    paint(time);
   };
 
   const scheduleRvfc = () => {
     if (!running || typeof media.requestVideoFrameCallback !== "function") return;
-    rvfc = media.requestVideoFrameCallback(() => {
+    rvfc = media.requestVideoFrameCallback((_now, metadata?: VideoFrameCallbackMetadata) => {
       rvfc = 0;
       if (!running) return;
-      runPaint();
+      lastCallbackClock = video.currentTime;
+      runPaint(lastCallbackClock, metadata?.mediaTime);
       scheduleRvfc();
     });
   };
@@ -82,14 +90,16 @@ export function startVideoPaintLoop(video: HTMLVideoElement, paint: () => void):
     raf = requestAnimationFrame(() => {
       raf = 0;
       if (!running) return;
-      if (video.currentTime !== lastSeenTime) {
-        runPaint();
-      }
+      const clock = video.currentTime;
+      // Give the next presented frame priority over an intermediate rAF.
+      const waiting = typeof media.requestVideoFrameCallback === "function" && !video.paused
+        && clock >= lastCallbackClock && clock - lastCallbackClock < 2 * PREVIEW_FRAME_INTERVAL;
+      if (!waiting && clock !== fallback.lastSeenTime) runPaint(clock);
       scheduleWatchdog();
     });
   };
 
-  runPaint();
+  runPaint(lastCallbackClock);
   scheduleRvfc();
   scheduleWatchdog();
 

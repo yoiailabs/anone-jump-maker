@@ -1,6 +1,6 @@
 /*
  * 動画をつくる画面。写真を選ぶ前（pick）は選ぶ導線が主役、
- * 選んだあと（edit）は上にプレビュー、下に編集シートの 1 画面。
+ * 選んだあと（edit）はプレビューと編集シートを 1 画面に収める。
  * 色はこの画面だけの水色トークン。トップ・規約ページの見た目は変えない。
  */
 #studioView {
@@ -17,13 +17,14 @@
   --studio-mute: #4a6275;
   --studio-player: #0e2238;
   --studio-on-player: #eaf6ff;
-  --studio-pad: 1.25rem;
+  --studio-pad: clamp(12px, 4vw, 20px);
   --studio-radius-card: 20px;
   --studio-radius-player: 28px;
   --studio-motion-press: 120ms;
   --studio-motion-slow: 360ms;
-  /* シートの中身の高さ。ホームバーの帯は別に足すので、その分だけ差し引いてプレビューに回す。 */
-  --studio-sheet-h: clamp(13rem, 40dvh - env(safe-area-inset-bottom, 0px), 23rem);
+  /* Safari の上下バー込みで高さ 664px あれば 3 行を一度に出す。それ以下では
+     映像・操作バー・ハンドル用に 436px を残し、写真を触れる高さで止める。 */
+  --studio-sheet-h: clamp(148px, max(28dvh, 100dvh - 436px), 232px);
   /* viewport-fit=cover なので、ノッチとホームバーの帯は自分で避ける。帯がない端末では 0 で、見た目は変わらない。 */
   --studio-safe-top: env(safe-area-inset-top, 0px);
   --studio-safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -174,7 +175,7 @@
   transform: scale(1.06);
 }
 
-/* ---- edit: 上プレビュー＋下編集シート ---- */
+/* ---- edit: プレビュー＋下または右の編集シート ---- */
 /*
  * 編集中はページを 1 画面ちょうどにする。下にフッターや余白があるとページごとスクロールでき、
  * プレビューの上でホイールやスワイプをするとプレイヤーが上へ流れてしまう。
@@ -192,7 +193,7 @@ html:has(#studioView[data-phase="edit"]:not([hidden])) .offscreen-video {
 }
 
 .app:has(> #studioView[data-phase="edit"]:not([hidden])) {
-  width: min(34rem, 100%);
+  width: 100%;
   padding: 0;
 }
 
@@ -204,23 +205,10 @@ html:has(#studioView[data-phase="edit"]:not([hidden])) .offscreen-video {
   position: relative;
   height: 100vh;
   height: 100dvh;
-  min-height: 30rem;
   gap: 0;
   overflow: hidden;
   background: var(--studio-player);
   color: var(--studio-ink);
-}
-
-@media (min-width: 40rem) {
-  .app:has(> #studioView[data-phase="edit"]:not([hidden])) {
-    padding-top: 1rem;
-  }
-
-  #studioView[data-phase="edit"] {
-    height: calc(100dvh - 2rem);
-    border-radius: var(--studio-radius-player);
-    box-shadow: 0 18px 48px rgb(14 34 56 / 22%);
-  }
 }
 
 /* 見出しは読み上げとフォーカス移動のために残し、画面からは外す。 */
@@ -238,13 +226,17 @@ html:has(#studioView[data-phase="edit"]:not([hidden])) .offscreen-video {
   display: none;
 }
 
+/* 戻る・向き・保存を 1 段にまとめ、残り全部を映像に渡す。エラーがあればその下に出す。 */
 #studioView[data-phase="edit"] .studio-player {
   flex: 1 1 0;
   min-height: 0;
+  display: grid;
   align-items: stretch;
-  gap: 0.6rem;
-  padding: calc(0.75rem + var(--studio-safe-top)) var(--studio-pad-right) calc(var(--studio-radius-player) + 0.6rem)
-    var(--studio-pad-left);
+  grid-template-columns: auto minmax(96px, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  padding: max(8px, var(--studio-safe-top)) max(8px, env(safe-area-inset-right, 0px)) 8px
+    max(8px, env(safe-area-inset-left, 0px));
   color: var(--studio-on-player);
   /* プレイヤーの上では指で画面を動かさない。シークバーは自分でドラッグを扱うので影響しない。
      拡大だけは残す（pinch-zoom を知らないブラウザでは none になる）。 */
@@ -253,20 +245,17 @@ html:has(#studioView[data-phase="edit"]:not([hidden])) .offscreen-video {
 }
 
 .studio-player-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex: 0 0 auto;
+  display: contents;
 }
 
 /* 戻るは控えめな丸いアイコン。押せる大きさ（44px）は保ち、見た目は保存より軽くする。 */
 .studio-back {
   display: inline-grid;
   place-items: center;
-  flex: none;
-  width: 2.75rem;
-  height: 2.75rem;
+  grid-area: 1 / 1;
+  align-self: center;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   background: rgb(255 255 255 / 10%);
   color: var(--studio-on-player);
@@ -407,8 +396,13 @@ html:has(#studioLeave[open]) {
 }
 
 #studioView .btn.preview-save-btn {
-  min-height: 3.5rem;
-  padding: 0 1.6rem;
+  grid-area: 1 / 3;
+  min-height: 56px;
+  min-width: 0;
+  padding: 0 clamp(8px, 3vw, 24px);
+  line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   border: 2px solid rgb(255 255 255 / 22%);
   border-radius: 999px;
   background: var(--studio-accent);
@@ -434,7 +428,7 @@ html:has(#studioLeave[open]) {
 }
 
 #studioView[data-phase="edit"] .stage-wrap {
-  flex: 1 1 0;
+  grid-area: 2 / 1 / 3 / -1;
   min-height: 0;
   width: 100%;
   container-type: size;
@@ -442,28 +436,30 @@ html:has(#studioLeave[open]) {
 
 /* プレイヤー枠いっぱいに、比率を保って収める。 */
 #studioView[data-phase="edit"] .stage {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   width: min(100cqw, 100cqh * var(--stage-ratio));
+  aspect-ratio: var(--stage-ratio);
   border: 0;
-  border-radius: var(--studio-radius-card);
+  border-radius: 0;
   background: #000;
   box-shadow: 0 10px 30px rgb(0 0 0 / 28%);
 }
 
-/*
- * プレビューの真下。右（親指の届く側）に向きの切り替え、左に要約のピル。
- * ピルは飾りなので、切り替えと並ばない幅（英語の狭い画面など）では次の行へ送って見せない。
- * 1 行ぶんの高さで切り、切り替えのフォーカスリングの分だけ外へ余白を取る。
- */
+/* 要約のピルは飾り。向きと並ばなければ次の行に送り、フォーカスリングの外側で切る。 */
 .studio-player-foot {
+  container: aspect-slot / inline-size;
+  grid-area: 1 / 2;
+  align-self: center;
   display: flex;
   flex-direction: row-reverse;
   flex-wrap: wrap;
+  align-content: flex-start;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem 0.75rem;
-  flex: 0 0 auto;
+  justify-content: center;
+  gap: 12px;
   min-width: 0;
-  height: calc(2.75rem + 6px + 12px);
+  height: calc(44px + 6px + 12px);
   margin: -6px;
   padding: 6px;
   overflow: hidden;
@@ -500,8 +496,10 @@ html:has(#studioLeave[open]) {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 2.75rem;
-  padding: 0 0.95rem 0 0.8rem;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  padding: 0 8px;
   border-radius: 999px;
   color: var(--studio-on-player);
   font-size: 0.92rem;
@@ -525,8 +523,8 @@ html:has(#studioLeave[open]) {
 
 .aspect-switch-mark {
   flex: none;
-  width: 1.15rem;
-  height: 1.15rem;
+  width: 20px;
+  height: 20px;
 }
 
 .aspect-switch label:hover:not(:has(input:checked, input:disabled)) {
@@ -554,7 +552,29 @@ html:has(#studioLeave[open]) {
   cursor: not-allowed;
 }
 
+/* 狭いときは縦・横の枠だけを表示し、文字は読み上げ用に残す。 */
+@container aspect-slot (max-width: 16rem) {
+  .aspect-switch:lang(en) label span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container aspect-slot (max-width: 10rem) {
+  .aspect-switch label span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 #studioView[data-phase="edit"] .studio-player .status.feedback {
+  grid-column: 1 / -1;
   color: var(--studio-on-player);
 }
 
@@ -562,8 +582,17 @@ html:has(#studioLeave[open]) {
   color: #ffc2bd;
 }
 
-/* プレビュー上の操作は紺の上に白。トップの太枠スタイルはこの画面では使わない。 */
+/* 映像は全面。シークが 2 段になっても、再生ボタンはその上の空き領域の中央に置く。 */
+#studioView[data-phase="edit"] .stage-canvas {
+  grid-area: 1 / 1 / -1 / -1;
+}
+
 #studioView .preview-toggle.btn {
+  grid-area: 1 / 1 / 2 / 2;
+  width: clamp(44px, 22cqw, 68px);
+  height: clamp(44px, 22cqw, 68px);
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: rgb(14 34 56 / 78%);
   color: #fff;
@@ -576,33 +605,41 @@ html:has(#studioLeave[open]) {
   outline-offset: 2px;
 }
 
+#studioView .preview-toggle.btn svg {
+  width: 50%;
+  height: 50%;
+}
+
 #studioView .preview-transport {
+  position: relative;
+  grid-area: 2 / 1;
+  gap: 4px;
+  padding: 12px 4px 4px;
   background: linear-gradient(to top, rgb(14 34 56 / 86%) 0%, rgb(14 34 56 / 40%) 58%, rgb(14 34 56 / 0%) 100%);
   color: #fff;
 }
 
-/* 細い縦プレビュー（低い画面やノッチのある縦持ち）では、シークと音声ボタンを 1 行に残すため状態アイコンを省く。
-   再生中かどうかは再生ボタンの名前と形で分かる。 */
-@container (max-width: 8.5rem) {
+/* 文字を拡大しても、シークとミュートは 1 行に保つ。 */
+#studioView .preview-transport .preview-seek {
+  min-width: 44px;
+  height: 44px;
+}
+
+#studioView .preview-transport .preview-time {
+  font-size: min(0.85rem, 14cqw);
+}
+
+@container (max-width: 14rem) {
   #studioView .preview-transport .preview-status {
     display: none;
-  }
-
-  /* 中央の再生ボタンも一回り小さくして、下の操作部と重ねない（押せる大きさは 44px のまま）。 */
-  #studioView .preview-toggle.btn {
-    top: 42%;
-    width: 2.75rem;
-    height: 2.75rem;
-    min-width: 2.75rem;
-  }
-
-  #studioView .preview-toggle.btn svg {
-    width: 1.5rem;
-    height: 1.5rem;
   }
 }
 
 #studioView .preview-transport .preview-actions .btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: rgb(255 255 255 / 18%);
   color: #fff;
@@ -638,7 +675,7 @@ html:has(#studioLeave[open]) {
   position: relative;
   z-index: 2;
   flex: 0 0 auto;
-  margin-top: calc(-1 * var(--studio-radius-player));
+  margin-top: 0;
   /* ハンドル（閉じたとき）もパネルの最後の行も、ホームバーの帯より上に置く。 */
   padding-bottom: var(--studio-safe-bottom);
   border-radius: var(--studio-radius-player) var(--studio-radius-player) 0 0;
@@ -658,9 +695,9 @@ html:has(#studioLeave[open]) {
   justify-content: center;
   gap: 0.35rem;
   width: 100%;
-  min-height: 3.25rem;
+  min-height: 48px;
   margin: 0;
-  padding: 0.55rem 1rem 0.4rem;
+  padding: 6px 12px;
   border: 0;
   border-radius: var(--studio-radius-player) var(--studio-radius-player) 0 0;
   background: none;
@@ -687,6 +724,19 @@ html:has(#studioLeave[open]) {
 .sheet-handle:focus-visible {
   outline: 3px solid var(--studio-accent);
   outline-offset: -4px;
+}
+
+/* 低い画面で文字も大きいときは、操作の説明はハンドルの読み上げ名に残す。 */
+@media (max-height: 34rem) {
+  .sheet-handle {
+    container: sheet-handle / inline-size;
+  }
+
+  @container sheet-handle (max-width: 12rem) {
+    .sheet-hint {
+      display: none;
+    }
+  }
 }
 
 .sheet-grip {
@@ -734,16 +784,17 @@ html:has(#studioLeave[open]) {
 
 .sheet-tabs {
   display: flex;
-  gap: 0.5rem;
+  gap: 6px;
   flex: 0 0 auto;
-  padding: 0.1rem var(--studio-pad-right) 0.85rem var(--studio-pad-left);
+  padding: 2px var(--studio-pad-right) 6px var(--studio-pad-left);
 }
 
 .sheet-tab {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 3rem;
-  padding: 0.4rem 0.5rem;
+  min-height: 48px;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
   border: 0;
   border-radius: 999px;
   background: var(--studio-tab);
@@ -778,11 +829,12 @@ html:has(#studioLeave[open]) {
 }
 
 #studioView[data-phase="edit"] .sheet-panels {
+  container: sheet-content / inline-size;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0.15rem var(--studio-pad-right) 1.5rem var(--studio-pad-left);
+  padding: 0 var(--studio-pad-right) 8px var(--studio-pad-left);
 }
 
 #studioView[data-phase="edit"] .sheet-panel,
@@ -812,7 +864,7 @@ html:has(#studioLeave[open]) {
 }
 
 #studioView .thumbs {
-  --thumb-size: 5.25rem;
+  --thumb-size: min(5.25rem, max(84px, 14dvh));
   --thumb-radius: 12px;
   gap: 0.6rem;
   padding: 0.25rem 0.25rem 0.4rem;
@@ -855,10 +907,15 @@ html:has(#studioLeave[open]) {
   color: var(--studio-on-accent);
 }
 
+/* 見た目は小さな×のまま、写真の中央はドラッグに残してタップ領域を確保する。 */
 #studioView .thumb-remove {
-  border: 0;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  border: 9px solid transparent;
   border-radius: 999px;
-  background: rgb(14 34 56 / 72%);
+  background: rgb(14 34 56 / 72%) padding-box;
   color: #fff;
 }
 
@@ -875,7 +932,7 @@ html:has(#studioLeave[open]) {
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 0.35rem;
+  gap: 0 4px;
   padding: 0;
   border: 0;
 }
@@ -908,8 +965,10 @@ html:has(#studioLeave[open]) {
 #studioView .option-segments label,
 #studioView .option-segments label:first-child,
 #studioView .option-segments label:last-child {
-  min-height: 3rem;
-  padding: 0.45rem 1rem;
+  min-height: 44px;
+  /* 文字拡大時に選択肢をスクロールで出したとき、丸めで縁が欠けないようにする。 */
+  scroll-margin: 4px;
+  padding: 0.35rem var(--studio-option-pad, 1rem);
   border: 2px solid var(--studio-border);
   border-radius: 999px;
   background: var(--studio-surface);
@@ -957,108 +1016,54 @@ html:has(#studioLeave[open]) {
   box-shadow: none;
 }
 
-/* ---- 低い画面（横持ちのスマホ、分割表示、低いウインドウ） ---- */
-/* 高さが足りないので、向きの切り替えは上の段（戻ると保存の間）に上げ、要約のピルは省く。 */
-@media (max-height: 34rem) {
-  #studioView[data-phase="edit"] .studio-player {
-    container: studio-player / inline-size;
+/* 下シートに幅があれば見出しを左へ。短い見出しは小さいスマホでも横並びに。 */
+@container sheet-content (min-width: 18rem) {
+  #studioView[data-phase="edit"] .sheet-panel {
+    gap: 4px;
+  }
+
+  #studioView .sheet-panel[data-panel="look"] .studio-option-row {
+    --studio-option-pad: 0.4rem;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-auto-rows: auto;
-    column-gap: 0.75rem;
-  }
-
-  #studioView[data-phase="edit"] .studio-player-bar,
-  #studioView[data-phase="edit"] .studio-player-foot {
-    display: contents;
-  }
-
-  #studioView[data-phase="edit"] .studio-back {
-    grid-area: 1 / 1;
-    align-self: center;
-  }
-
-  #studioView[data-phase="edit"] .aspect-switch {
-    grid-area: 1 / 2;
-    place-self: center;
-  }
-
-  #studioView[data-phase="edit"] #saveBtn {
-    grid-area: 1 / 3;
-  }
-
-  #studioView[data-phase="edit"] .stage-wrap {
-    grid-area: 2 / 1 / 3 / 4;
-  }
-
-  #studioView[data-phase="edit"] .studio-player > .status {
-    grid-column: 1 / -1;
-  }
-
-  #studioView[data-phase="edit"] .studio-status-pill {
-    display: none;
-  }
-
-  /* 狭いときは枠のアイコンだけにする。文字は読み上げ用に残す。 */
-  @container studio-player (max-width: 28.5rem) {
-    .aspect-switch label {
-      padding-inline: 0.85rem;
-    }
-
-    .aspect-switch label span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
+    grid-template-columns: clamp(3.5rem, 18cqw, 6rem) minmax(0, 1fr);
+    align-items: center;
   }
 }
 
-/* 縦向きで低い画面は、シートも低くしてプレビューに高さを回す。中身はシート内でスクロールする。 */
-@media (orientation: portrait) and (max-height: 34rem) {
-  #studioView {
-    --studio-sheet-h: clamp(8.5rem, 30dvh, 23rem);
+@container sheet-content (min-width: 21.5rem) {
+  #studioView .sheet-panel[data-panel="motion"] .studio-option-row {
+    --studio-option-pad: 0.5rem;
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    align-items: center;
   }
 }
 
-/* 横向きで低い画面は、左にプレビュー、右に編集シート。 */
-/* studio-sheet.ts の STUDIO_SIDE_QUERY と同じ条件。ここではシートをたたまない（ハンドルも出さない）。 */
-@media (orientation: landscape) and (max-height: 34rem) {
-  .app:has(> #studioView[data-phase="edit"]:not([hidden])) {
-    width: 100%;
-    padding: 0;
-  }
-
+/* 横長の画面は左にプレビュー、右に編集シート。studio-sheet.ts の STUDIO_SIDE_QUERY と揃える。 */
+@media (orientation: landscape) and (min-width: 30rem) {
   /* id の詳細度が .app-view[hidden] に勝つので、トップへ戻ったあとに出たままにならないよう外す。 */
   #studioView[data-phase="edit"]:not([hidden]) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(17rem, 40%, 24rem);
+    grid-template-columns: minmax(0, 1fr) clamp(224px, 31%, 360px);
     grid-template-rows: minmax(0, 1fr);
-    height: 100vh;
-    height: 100dvh;
-    min-height: 0;
-    border-radius: 0;
-    box-shadow: none;
   }
 
   /* ノッチは左右どちらにも来うる。プレイヤーは左端、シートは右端の帯だけを避ける（内側で二重にしない）。 */
   #studioView[data-phase="edit"] .studio-player {
-    --studio-pad-right: var(--studio-pad);
     grid-area: 1 / 1;
-    padding-bottom: calc(0.75rem + var(--studio-safe-bottom));
+    padding-right: 8px;
+    padding-bottom: max(8px, var(--studio-safe-bottom));
   }
 
   #studioView[data-phase="edit"] .studio-sheet.studio-options {
-    --studio-pad-left: var(--studio-pad);
+    --studio-option-pad: 0.65rem;
+    --studio-pad-left: 12px;
+    --studio-pad-right: max(12px, env(safe-area-inset-right, 0px));
     grid-area: 1 / 2;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    margin-top: 0;
-    padding-top: calc(1rem + var(--studio-safe-top));
+    padding-top: max(12px, var(--studio-safe-top));
     border-radius: var(--studio-radius-player) 0 0 var(--studio-radius-player);
     box-shadow: -6px 0 32px rgb(14 34 56 / 22%);
   }
@@ -1070,6 +1075,16 @@ html:has(#studioLeave[open]) {
 
   #studioView[data-phase="edit"] .sheet-body-inner {
     height: 100%;
+  }
+
+  #studioView[data-phase="edit"] .sheet-panel {
+    gap: clamp(6px, 2dvh, 1.1rem);
+  }
+
+  /* 高さを使える右シートでは、選択肢を横に隠さず次の行へ送る。 */
+  #studioView .option-segments {
+    width: auto;
+    flex-wrap: wrap;
   }
 }
 

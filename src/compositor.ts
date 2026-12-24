@@ -10,6 +10,7 @@ import {
   type GpuKeyer,
   type KeyingBackend,
 } from "./keying-gpu.ts";
+import { createLightPass } from "./lighting.ts";
 import { keyImageData } from "./keying.ts";
 import {
   characterDest,
@@ -34,13 +35,14 @@ import {
   type AspectMode,
   type CharacterSize,
   type ImageFilter,
+  type Rect,
   type SwapFx,
   type SwapStyle,
 } from "./layout.ts";
 import { composeDetailActive, studioTrace, traceChildSync, traceCompose } from "./perf-trace.ts";
 import type { LoadedPhoto } from "./photos.ts";
 import { DEFAULT_LOCALE, songCreditLine, type Locale } from "./i18n.ts";
-import { photoForSlot, slotForTime, type SlotTimeline } from "./timeline.ts";
+import { photoForSlot, slotForTime, slotsForStyle, type SlotTimeline } from "./timeline.ts";
 
 export { BLUR_SOURCE, OUTPUT, OUTPUTS, STAGE_MAX_REM, type AspectMode } from "./layout.ts";
 
@@ -114,6 +116,7 @@ export type Compositor = {
     character?: CharacterFrame,
     characterSize?: CharacterSize,
     colorFilter?: ColorFilter,
+    lighting?: boolean,
   ) => number;
   setAspect: (mode: AspectMode) => void;
   setResolutionScale: (scale: number) => void;
@@ -218,6 +221,7 @@ export function createCompositor(options?: {
   };
 
   const colorPhotos = createColorPhotoCache();
+  let light: ReturnType<typeof createLightPass> | undefined;
 
   const draw = (
     video: HTMLVideoElement,
@@ -229,20 +233,23 @@ export function createCompositor(options?: {
     character?: CharacterFrame,
     characterSize: CharacterSize = DEFAULT_CHARACTER_SIZE,
     colorFilter: ColorFilter = "none",
+    lighting = false,
   ) => {
-    const { slots } = timeline;
+    const slots = slotsForStyle(timeline, swapStyle);
     const slot = slotForTime(time, slots);
     applyCanvasSize(canvas, mode, resolutionScale);
     const w = canvas.width;
     const h = canvas.height;
     const panel = mainPanelRect(w, h, mode);
-    const fx = swapFx(time, slots, swapStyle, mode);
+    const motion = swapFx(time, slots, swapStyle, mode);
+    const fx = lighting ? motion : { ...motion, flashAdd: 0, flashScreen: 0, flashGlobal: 0 };
     const plate = photoForSlot(photos, fx.plateSlot);
-    const bitmap = colorPhotos.get(plate?.bitmap, colorFilter);
+    const soft = swapStyle === "jump" && imageFilter !== "none";
+    const bitmap = colorPhotos.get(plate?.bitmap, colorFilter, soft ? { mode, blur: imageFilter } : undefined);
     const coloredPlate = bitmap === plate?.bitmap ? plate : plate && bitmap ? { ...plate, bitmap } : undefined;
     const characterSource = resolveCharacterSource(video, character);
 
-    composeMain(
+    const pose = composeMain(
       main,
       mainCtx,
       surfaces,
@@ -252,9 +259,15 @@ export function createCompositor(options?: {
       swapStyle,
       panel,
       mode,
-      imageFilter,
+      soft ? "none" : imageFilter,
       characterSize,
+      lighting,
     );
+    // 光は写真と線画の上、曲名クレジットの下。再生・保存で同じ順序。
+    if (lighting && plate) {
+      light ??= createLightPass();
+      light.draw(mainCtx, pose && { mask: halo, rect: pose });
+    }
     if (composeDetailActive()) {
       traceCompose("compose.output", () => {
         paintFrame(ctx, main, w, h);
@@ -300,6 +313,8 @@ export function createCompositor(options?: {
     },
     destroy() {
       colorPhotos.clear();
+      light?.destroy();
+      light = undefined;
       dropGpuKeyer();
       canvas.width = 0;
       canvas.height = 0;
@@ -363,9 +378,9 @@ function composeMain(
   mode: AspectMode,
   imageFilter: ImageFilter,
   characterSize: CharacterSize,
-): void {
-  main.width = Math.max(1, Math.round(panel.w));
-  main.height = Math.max(1, Math.round(panel.h));
+  lighting: boolean,
+): Rect | undefined {
+  ensureCanvasSize(main, Math.max(1, Math.round(panel.w)), Math.max(1, Math.round(panel.h)));
   const mw = main.width;
   const mh = main.height;
   resetCtx(mainCtx);
@@ -382,12 +397,10 @@ function composeMain(
     }
   }
 
+  let pose: Rect | undefined;
   if (character) {
-    if (composeDetailActive()) {
-      traceCompose("compose.character", () => drawCharacter(mainCtx, surfaces, character, mw, mh, mode, characterSize));
-    } else {
-      drawCharacter(mainCtx, surfaces, character, mw, mh, mode, characterSize);
-    }
+    const paint = () => drawCharacter(mainCtx, surfaces, character, mw, mh, mode, characterSize, lighting);
+    pose = composeDetailActive() ? traceCompose("compose.character", paint) : paint();
   }
 
   if (composeDetailActive() && (hasFrameFx(fx) || fx.flashGlobal > 0.002)) {
@@ -409,6 +422,7 @@ function composeMain(
       mainCtx.fillRect(0, 0, mw, mh);
     }
   }
+  return pose;
 }
 
 function resetCtx(ctx: CanvasRenderingContext2D): void {
@@ -429,7 +443,8 @@ export function plateDest(
 ): { x: number; y: number; w: number; h: number } {
   return coverDest(photoW, photoH, panelW, panelH, {
     scale: plateCoverScale(style) * fx.scale,
-    offsetY: (plateRestShiftFrac(style) + fx.dy) * panelH,
+    // Scale around the panel centre, not the slightly raised photo centre.
+    offsetY: (plateRestShiftFrac(style) * fx.scale + fx.dy) * panelH,
   });
 }
 
@@ -492,7 +507,8 @@ function drawCharacter(
   mh: number,
   mode: AspectMode,
   characterSize: CharacterSize,
-): void {
+  lighting: boolean,
+): Rect {
   const fallback = outputSize(mode);
   const vw = character.width || fallback.width;
   const vh = character.height || fallback.height;
@@ -501,8 +517,9 @@ function drawCharacter(
   // 横は従来どおり本編サイズでキーしてから拡大する。縦は置いたプレートの解像度でキーする。
   const keyW = mode === "portrait" ? Math.max(1, Math.round(placed.w)) : mw;
   const keyH = mode === "portrait" ? Math.max(1, Math.round(placed.h)) : mh;
-  const keyedSource = keyCharacterBand(surfaces, character, band, keyW, keyH);
-  paintCharacterOverlay(mainCtx, surfaces, keyedSource, placed, keyW, keyH, mw, mode);
+  const keyedSource = keyCharacterBand(surfaces, character, band, keyW, keyH, lighting);
+  paintCharacterOverlay(mainCtx, surfaces, keyedSource, placed, keyW, keyH, mw, mode, lighting);
+  return placed;
 }
 
 function keyCharacterBand(
@@ -511,6 +528,7 @@ function keyCharacterBand(
   band: { x: number; y: number; w: number; h: number },
   mw: number,
   mh: number,
+  lighting: boolean,
 ): CanvasImageSource {
   const gpu = surfaces.gpuKeyer;
   if (gpu?.isLost()) {
@@ -518,7 +536,7 @@ function keyCharacterBand(
   } else {
     const source = gpuKeyTexImageSource(character.source);
     const framed = Boolean(
-      source && gpu?.keyVideoBand(source, character.width, character.height, band, mw, mh),
+      source && gpu?.keyVideoBand(source, character.width, character.height, band, mw, mh, lighting),
     );
     if (shouldUseGpuFrame(gpu, framed)) {
       return gpu.canvas;
@@ -526,12 +544,11 @@ function keyCharacterBand(
   }
 
   const { keyed, keyedCtx } = surfaces;
-  keyed.width = mw;
-  keyed.height = mh;
+  ensureCanvasSize(keyed, mw, mh);
   keyedCtx.clearRect(0, 0, mw, mh);
   keyedCtx.drawImage(character.source, band.x, band.y, band.w, band.h, 0, 0, mw, mh);
   const image = keyedCtx.getImageData(0, 0, mw, mh);
-  keyImageData(image);
+  keyImageData(image, undefined, lighting);
   keyedCtx.putImageData(image, 0, 0);
   return keyed;
 }
@@ -540,14 +557,14 @@ function paintCharacterOverlay(
   mainCtx: CanvasRenderingContext2D,
   { halo, haloCtx }: FxSurfaces,
   keyedSource: CanvasImageSource,
-  dest: { x: number; y: number; w: number; h: number },
+  dest: Rect,
   keyW: number,
   keyH: number,
   mw: number,
   mode: AspectMode,
+  lighting: boolean,
 ): void {
-  halo.width = keyW;
-  halo.height = keyH;
+  ensureCanvasSize(halo, keyW, keyH);
   haloCtx.clearRect(0, 0, keyW, keyH);
   haloCtx.globalCompositeOperation = "source-over";
   haloCtx.drawImage(keyedSource, 0, 0);
@@ -556,8 +573,9 @@ function paintCharacterOverlay(
   haloCtx.fillRect(0, 0, keyW, keyH);
   haloCtx.globalCompositeOperation = "source-over";
 
-  const o = characterOutlinePx(mw);
-  const ring: ReadonlyArray<readonly [number, number]> = [
+  // 光ありなら白いシール縁ではなく上側の細い反射だけ。残りは背景の明るさで決める。
+  const o = lighting ? mw / 600 : characterOutlinePx(mw);
+  const ring: ReadonlyArray<readonly [number, number]> = lighting ? [[-o, -o], [0, -o]] : [
     [-o, 0],
     [o, 0],
     [0, -o],
@@ -576,9 +594,11 @@ function paintCharacterOverlay(
     mainCtx.rect(-o * 4, -o * 4, mw + o * 8, clipBottom + o * 4);
     mainCtx.clip();
   }
+  if (lighting) mainCtx.globalAlpha = .42;
   for (const [ox, oy] of ring) {
     mainCtx.drawImage(halo, dest.x + ox, dest.y + oy, dest.w, dest.h);
   }
+  mainCtx.globalAlpha = 1;
   if (clipBottom != null) mainCtx.restore();
   mainCtx.drawImage(keyedSource, dest.x, dest.y, dest.w, dest.h);
 }

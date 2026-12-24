@@ -91,9 +91,9 @@ describe("output size", () => {
     expect(ASPECT_MODES).toEqual(["portrait", "landscape"]);
   });
 
-  it("lists zoom first and uses it as the default effect", () => {
-    expect(SWAP_STYLES).toEqual(["zoom", "jump"]);
-    expect(DEFAULT_SWAP_STYLE).toBe("zoom");
+  it("lists the recommended jump first", () => {
+    expect(SWAP_STYLES).toEqual(["jump", "zoom"]);
+    expect(DEFAULT_SWAP_STYLE).toBe("jump");
     expect(DEFAULT_SWAP_STYLE).toBe(SWAP_STYLES[0]);
   });
 
@@ -338,14 +338,14 @@ describe("rectToUvBottomLeft", () => {
 
 const F = 1 / TEMPLATE_FPS;
 
-describe("jump cycle (Short o1ROhNU0UNw)", () => {
+describe("jump cycle (MV, M-IayQIR0XA)", () => {
   it("starts low and small at the cut and springs back to rest in 7 frames", () => {
     expect(JUMP_CYCLE_FRAMES).toBe(15);
     expect(JUMP_RISE_FRAMES).toBe(7);
     const k0 = jumpCycle(0);
     expect(k0.dy).toBeCloseTo(JUMP_DROP_FRAC, 6);
     expect(k0.scale).toBeCloseTo(1 - JUMP_SHRINK, 6);
-    // measured 640px band: 35.4 24.4 15.9 9.7 5.1 2.1 0.5 0  (dy px)
+    // measured 640px band: 35.7 24.3 15.9 9.7 5.1 2.1 0.5 0  (dy px)
     const px = (k: number) => jumpCycle(k).dy * 202.7;
     expect(px(1)).toBeCloseTo(24.4, 0);
     expect(px(2)).toBeCloseTo(15.9, 0);
@@ -360,7 +360,7 @@ describe("jump cycle (Short o1ROhNU0UNw)", () => {
     expect(jumpCycle(7).scale).toBe(1);
   });
 
-  it("sinks again quadratically toward the next beat and holds at the bottom", () => {
+  it("sinks again toward the next beat and holds at the bottom", () => {
     // measured k=8..14: 0.3 1.5 4.9 8.6 13.7 19.7 27.0 (dy px @640) ; scale .999 .997 .995 .988 .981 .972 .960
     const px = (k: number) => jumpCycle(k).dy * 202.7;
     expect(px(10)).toBeCloseTo(4.9, 0);
@@ -376,8 +376,8 @@ describe("jump cycle (Short o1ROhNU0UNw)", () => {
 
   it("matches portrait jump amplitude to the same fraction of the shorter side", () => {
     // dy = JUMP_DROP_FRAC × (shorterSide / frameHeight)
-    // landscape shorter side is the height, so the fraction stays 0.175.
-    // portrait shorter side is the width: 0.175 × 1080/1920.
+    // landscape shorter side is the height, so the fraction stays 0.176.
+    // portrait shorter side is the width: 0.176 × 1080/1920.
     const portraitAspect = OUTPUTS.portrait.width / OUTPUTS.portrait.height;
     expect(JUMP_DROP_FRAC_PORTRAIT).toBeCloseTo(JUMP_DROP_FRAC * portraitAspect, 8);
     expect(JUMP_DROP_FRAC_PORTRAIT).toBe(jumpDropFrac("portrait"));
@@ -388,8 +388,8 @@ describe("jump cycle (Short o1ROhNU0UNw)", () => {
     const portraitTravel = jumpDropFrac("portrait") * OUTPUTS.portrait.height;
     expect(landscapeTravel / OUTPUTS.landscape.height).toBeCloseTo(JUMP_DROP_FRAC, 8);
     expect(portraitTravel / OUTPUTS.portrait.width).toBeCloseTo(JUMP_DROP_FRAC, 8);
-    expect(portraitTravel).toBeCloseTo(189, 3);
-    expect(landscapeTravel).toBeCloseTo(189, 3);
+    expect(portraitTravel).toBeCloseTo(190.08, 3);
+    expect(landscapeTravel).toBeCloseTo(190.08, 3);
 
     const landscape = jumpCycle(0, "landscape");
     const portrait = jumpCycle(0, "portrait");
@@ -444,8 +444,8 @@ describe("jump cycle (Short o1ROhNU0UNw)", () => {
   it("smoothly fades in over 3 frames and out over 4 frames", () => {
     expect(JUMP_FLASH_IN_FRAMES).toBe(3);
     expect(JUMP_FLASH_FRAMES).toBe(4);
-    for (const [k, value] of [[-4, 0], [-3, 0], [-2, 1 / 9], [-1, 4 / 9],
-      [0, 1], [1, 0.5625], [2, 0.25], [3, 0.0625], [4, 0], [5, 0]]) {
+    for (const [k, value] of [[-4, 0], [-3, 0], [-2, (1 / 3) ** 9], [-1, (2 / 3) ** 9],
+      [0, 1], [1, .75 ** 2.8], [2, .5 ** 2.8], [3, .25 ** 2.8], [4, 0], [5, 0]]) {
       expect(jumpFlashEnvelope(k!)).toBeCloseTo(value!, 10);
     }
     for (let k = -5; k <= 6; k += 0.01) {
@@ -463,9 +463,9 @@ describe("jump cycle (Short o1ROhNU0UNw)", () => {
     const preCut = Array.from({ length: JUMP_FLASH_IN_FRAMES }, (_, i) =>
       swapFx((15 - JUMP_FLASH_IN_FRAMES + i) * F, [0, 15 * F], "jump").flashAdd / JUMP_FLASH_ADD);
     expect(preCut.filter((value) => value > 1e-10 && value < 1 - 1e-10)).toHaveLength(2);
-    expect(preCut[1]).toBeCloseTo(1 / 9, 10);
-    expect(preCut[2]).toBeCloseTo(4 / 9, 10);
-    expect(JUMP_FLASH_ADD).toBe(0.3);
+    expect(preCut[1]).toBeCloseTo((1 / 3) ** 9, 10);
+    expect(preCut[2]).toBeCloseTo((2 / 3) ** 9, 10);
+    expect(JUMP_FLASH_ADD).toBe(0.26);
     expect(JUMP_FLASH_SCREEN).toBe(0.2);
     expect(JUMP_FLASH_GLOBAL).toBe(0.06);
   });
@@ -496,12 +496,12 @@ describe("jump cycle (Short o1ROhNU0UNw)", () => {
     const slots = [0, 15 * F, 30 * F, 45 * F];
     const before = swapFx(15 * F - 1 * F, slots, "jump");
     expect(before.plateSlot).toBe(0);
-    expect(before.flashAdd).toBeCloseTo(JUMP_FLASH_ADD * 4 / 9, 6);
-    expect(before.flashScreen).toBeCloseTo(JUMP_FLASH_SCREEN * 4 / 9, 6);
-    expect(before.flashGlobal).toBeCloseTo(JUMP_FLASH_GLOBAL * 4 / 9, 6);
+    expect(before.flashAdd).toBeCloseTo(JUMP_FLASH_ADD * (2 / 3) ** 9, 6);
+    expect(before.flashScreen).toBeCloseTo(JUMP_FLASH_SCREEN * (2 / 3) ** 9, 6);
+    expect(before.flashGlobal).toBeCloseTo(JUMP_FLASH_GLOBAL * (2 / 3) ** 9, 6);
     const earlier = swapFx(13 * F, slots, "jump");
     expect(earlier.plateSlot).toBe(0);
-    expect(earlier.flashAdd).toBeCloseTo(JUMP_FLASH_ADD * 1 / 9, 6);
+    expect(earlier.flashAdd).toBeCloseTo(JUMP_FLASH_ADD * (1 / 3) ** 9, 6);
     // one frame before the cut the outgoing photo is already sinking (k=14 of its own cycle)
     expect(before.dy).toBeCloseTo(jumpCycle(14).dy, 6);
     expect(before.scale).toBeCloseTo(jumpCycle(14).scale, 6);

@@ -1,11 +1,8 @@
 export const STUDIO_TABS = ["photos", "motion", "look"] as const;
 export type StudioTab = (typeof STUDIO_TABS)[number];
 
-/**
- * 横向きの低い画面（スマホの横持ち、低いウインドウ）。プレビューを左、編集シートを右に並べ、
- * シートはたたまない。studio.css の同じ media query と揃える。
- */
-export const STUDIO_SIDE_QUERY = "(orientation: landscape) and (max-height: 34rem)";
+/** 横長で操作バーとシートを並べられるときはシートを常に開く。studio.css と揃える。 */
+export const STUDIO_SIDE_QUERY = "(orientation: landscape) and (min-width: 30rem)";
 
 /** これより長く縦に引いたら開閉する。短い揺れはタップ扱い。 */
 export const SHEET_DRAG_THRESHOLD = 40;

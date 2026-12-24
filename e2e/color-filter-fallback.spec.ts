@@ -15,7 +15,7 @@ for (const invalid of [...retiredColorFilters, "future-filter"]) {
       Element.prototype.querySelectorAll = function (this: Element, selector: string) {
         const result = query.call(this, selector);
         if (this.id === "app" && selector === 'input[name="color_filter"]') {
-          const input = Array.from(result).find((el) => (el as HTMLInputElement).value === "dynamic") as HTMLInputElement;
+          const input = Array.from(result).find((el) => (el as HTMLInputElement).value === "auto") as HTMLInputElement;
           input.value = value;
           input.checked = true;
           input.dataset.staleColor = "1";
@@ -39,8 +39,11 @@ for (const invalid of [...retiredColorFilters, "future-filter"]) {
 
     // Exercise both changing an active color and an already-none state.
     await openEditorTab(page, "look");
-    await page.locator('label:has(input[name="color_filter"][value="film"])').click();
-    await expect(page.locator('input[name="color_filter"][value="film"]')).toBeChecked();
+    // Restore this React-managed radio before reusing it. Mixing a cloned
+    // non-React radio with a controlled group is not supported by React.
+    await page.locator('input[data-stale-color="1"]').evaluate((el) => { (el as HTMLInputElement).value = "auto"; });
+    await page.locator('label:has(input[name="color_filter"][value="auto"])').click();
+    await expect(page.locator('input[name="color_filter"][value="auto"]')).toBeChecked();
     for (let attempt = 0; attempt < 2; attempt++) {
       await page.locator('input[data-stale-color="1"]').evaluate((el, value) => {
         const input = el as HTMLInputElement;
@@ -60,7 +63,7 @@ for (const invalid of [...retiredColorFilters, "future-filter"]) {
     });
     await page.locator("#previewToggle").click();
     await expect(page.locator("#app")).toHaveAttribute("data-preview-params", /"color_filter":"none"/);
-    await expect(page.locator("#app")).toHaveAttribute("data-preview-params", /"filter":"none"/);
+    await expect(page.locator("#app")).toHaveAttribute("data-preview-params", /"filter":"blur-strong"/);
     expect(errors).toEqual([]);
   });
 }
