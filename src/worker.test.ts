@@ -13,6 +13,95 @@ function assetsEnv(body = JA_HTML) {
   };
 }
 
+describe("template video byte ranges", () => {
+  const url = "https://anone.yoiailabs.com/official-assets/template/landscape.mp4";
+  const bytes = new Uint8Array([0, 1, 128, 3, 4, 5, 255, 7]);
+  const headers = { "content-type": "video/mp4", "cache-control": "public, max-age=86400", etag: '"v1"' };
+  // The asset binding can return the entire file even for a Range request.
+  const env = {
+    ASSETS: {
+      async fetch() {
+        return new Response(bytes, { headers: { ...headers, "content-length": String(bytes.length) } });
+      },
+    },
+  };
+
+  it.each([
+    ["bytes=0-", 0, 7], // Chromium starts with an open-ended request.
+    ["bytes=0-1", 0, 1],
+    ["bytes=2-5", 2, 5],
+    ["bytes=6-99", 6, 7],
+    ["bytes=-3", 5, 7],
+  ] as const)("serves the exact bytes for %s", async (range, first, last) => {
+    const res = await worker.fetch(new Request(url, { headers: { range } }), env);
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-type")).toBe("video/mp4");
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(res.headers.get("content-range")).toBe(`bytes ${first}-${last}/${bytes.length}`);
+    expect(res.headers.get("content-length")).toBe(String(last - first + 1));
+    expect(res.headers.get("cache-control")).toBe(headers["cache-control"]);
+    expect(res.headers.get("etag")).toBe(headers.etag);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes.slice(first, last + 1));
+  });
+
+  it("does not combine cached bytes with a different revision", async () => {
+    for (const tag of ['"v0"', 'W/"v1"']) {
+      const res = await worker.fetch(new Request(url, { headers: { range: "bytes=2-", "if-range": tag } }), env);
+      expect(res.status).toBe(200);
+      expect(res.headers.has("content-range")).toBe(false);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    }
+    const current = await worker.fetch(new Request(url, { headers: { range: "bytes=2-", "if-range": headers.etag } }), env);
+    expect(current.status).toBe(206);
+    expect(new Uint8Array(await current.arrayBuffer())).toEqual(bytes.slice(2));
+  });
+
+  it("can slice without a length header and leaves native partial responses alone", async () => {
+    const req = new Request(url, { headers: { range: "bytes=6-" } });
+    const part = await worker.fetch(req, { ASSETS: { fetch: async () => new Response(bytes, { headers }) } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe("bytes 6-7/8");
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(bytes.slice(6));
+    const native = new Response(bytes.slice(6), { status: 206, headers: { ...headers, "content-range": "bytes 6-7/8" } });
+    expect(await worker.fetch(req, { ASSETS: { fetch: async () => native } })).toBe(native);
+  });
+
+  it("rejects unsatisfiable ranges without returning video bytes", async () => {
+    for (const range of ["bytes=8-", "bytes=-0", "bytes=9-10"]) {
+      const res = await worker.fetch(new Request(url, { headers: { range } }), env);
+      expect(res.status).toBe(416);
+      expect(res.headers.get("content-range")).toBe("bytes */8");
+      expect(res.body).toBeNull();
+    }
+  });
+
+  it("preserves whole downloads and ignores malformed or multipart ranges", async () => {
+    for (const range of ["", "bytes=-", "bytes=0-1,4-5", "items=0-1"]) {
+      const req = new Request(url, range ? { headers: { range } } : {});
+      const res = await worker.fetch(req, env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("accept-ranges")).toBe("bytes");
+      expect(res.headers.has("content-range")).toBe(false);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    }
+  });
+
+  it("never slices a HEAD, compressed response or SPA fallback", async () => {
+    const req = new Request(url, { headers: { range: "bytes=1-" } });
+    const head = await worker.fetch(new Request(req, { method: "HEAD" }), {
+      ASSETS: { fetch: async () => new Response(null, { headers }) },
+    });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("accept-ranges")).toBe("bytes");
+    expect(head.body).toBeNull();
+    const missing = await worker.fetch(req, assetsEnv());
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+    const encoded = new Response(bytes, { headers: { ...headers, "content-encoding": "gzip" } });
+    expect(await worker.fetch(req, { ASSETS: { fetch: async () => encoded } })).toBe(encoded);
+  });
+});
+
 describe("worker fetch", () => {
   it("returns 404 for non-page paths so Workers assets can serve them", async () => {
     const response = await worker.fetch(new Request("https://anone.yoiailabs.com/og.png"));
