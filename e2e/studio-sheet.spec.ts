@@ -314,7 +314,7 @@ test("leaving while photos load starts the next visit from an empty, usable pick
   await expect(page.locator("#makerView")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
   await page.locator("#toStudio").click();
-  expect(new URL(page.url()).pathname).toBe("/make");
+  expect(new URL(page.url()).pathname).toBe("/make/");
   // Same document as before: the held decode is still waiting, not wiped by a reload.
   expect(await page.evaluate(() => "releasePhotoDecode" in window)).toBe(true);
   const expectEmptyPick = async () => {

@@ -227,7 +227,7 @@ describe("preview save CTA", () => {
 
   it("rewinds the character and drops the keyed texture before another export or preview", () => {
     expect(appSrc).toContain("compositor?.resetCharacter()");
-    expect(appSrc).toContain("await rewindCharacterVideo(video)");
+    expect(appSrc.match(/await rewindCharacterVideo\(video, /g)).toHaveLength(2);
     expect(appSrc).toContain("comp.resetCharacter()");
     expect(appSrc).toContain("if (recording) return;");
     expect(offlineSrc).toContain("await rewindCharacterVideo(video)");

@@ -159,7 +159,7 @@ describe("worker fetch", () => {
       }),
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/en/make");
+    expect(response.headers.get("location")).toBe("/en/make/");
   });
 
   it("redirects / when a language cookie is set", async () => {

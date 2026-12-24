@@ -22,7 +22,7 @@ test.describe("language routing", () => {
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("src", "/brand/anone-logo-stacked-en.svg");
     await expect(page.locator("#makerTitle .hero-logo")).toHaveAttribute("alt", t("en", "makerTitle"));
     await expect(page.locator("#toStudio")).toHaveText(t("en", "makerMakeVideo"));
-    await expect(page.locator("#toStudio")).toHaveAttribute("href", "/en/make");
+    await expect(page.locator("#toStudio")).toHaveAttribute("href", "/en/make/");
     await page.locator("#toStudio").click();
     await expect(page).toHaveURL(/\/en\/make\/?$/);
     await expect(page).toHaveTitle(t("en", "studioTitle"));

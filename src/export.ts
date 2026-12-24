@@ -127,7 +127,10 @@ export function markCharacterVideoUsed(video: { dataset: { characterArmed?: stri
  * キャラの提示フレームを先頭へ戻す。
  * すでに末尾まで進んだ要素は load し直し、最終ポーズの画素を捨てる。
  */
-export async function rewindCharacterVideo(video: HTMLVideoElement): Promise<void> {
+export async function rewindCharacterVideo(
+  video: HTMLVideoElement,
+  isCurrent: () => boolean = () => true,
+): Promise<void> {
   const span = studioTrace.openRewindSpan();
   try {
     video.pause();
@@ -135,6 +138,11 @@ export async function rewindCharacterVideo(video: HTMLVideoElement): Promise<voi
     if (shouldReloadCharacterVideo(video) && src) {
       video.dataset.characterArmed = "";
       await reloadCharacterVideo(video, src);
+      // プレビューの再読み込み中にシークした場合、新しい位置を 0 で上書きしない。
+      if (!isCurrent()) {
+        span?.end("cancelled");
+        return;
+      }
     }
     await seekVideo(video, 0, { waitForPresented: true });
     span?.end("success");

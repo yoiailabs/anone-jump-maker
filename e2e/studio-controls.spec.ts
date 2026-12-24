@@ -126,7 +126,7 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
       }
     };
     const expectStillEditing = async () => {
-      expect(new URL(page.url()).pathname).toBe("/make");
+      expect(new URL(page.url()).pathname).toBe("/make/");
       await expect(page.locator("#studioView")).toBeVisible();
       await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "edit");
       await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(2);
@@ -178,7 +178,7 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
 
     // As the dialog says, the photos and settings are gone: 動画をつくる starts an empty pick.
     await page.locator("#toStudio").click();
-    expect(new URL(page.url()).pathname).toBe("/make");
+    expect(new URL(page.url()).pathname).toBe("/make/");
     await expect(page.locator("#studioView")).toBeVisible();
     await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "pick");
     await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(0);
@@ -330,5 +330,5 @@ test("back never stacks a second dialog over the export panel", async ({ page })
   await page.locator(".studio-back").evaluate((el) => (el as HTMLElement).click());
   expect(await page.locator("#studioLeave").evaluate((el) => (el as HTMLDialogElement).open)).toBe(false);
   expect(await panelOpen()).toBe(true);
-  expect(new URL(page.url()).pathname).toBe("/make");
+  expect(new URL(page.url()).pathname).toBe("/make/");
 });

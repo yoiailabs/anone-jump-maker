@@ -138,6 +138,31 @@ test("mismatched jump slots never seek the opening pose into the next cut", asyn
   await expect(page.locator("video.offscreen-video")).toHaveJSProperty("currentTime", 0);
 });
 
+test("a manual seek wins while the next preview loop reloads", async ({ page }) => {
+  await importJump(page, [0, 0.45]);
+  const video = page.locator("video.offscreen-video");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+    v.paused && !v.seeking && Math.floor(v.currentTime * 30),
+  )).toBe(7);
+  // 1 周目の終了後、再読み込みが終わる直前にシークする。実行速度に依存させない。
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.addEventListener("loadedmetadata", () => {
+      const seek = document.querySelector<HTMLInputElement>("#previewSeek")!;
+      seek.value = "0.12";
+      seek.dispatchEvent(new Event("input", { bubbles: true }));
+      seek.dispatchEvent(new Event("change", { bubbles: true }));
+    }, { once: true });
+    v.addEventListener("loadeddata", () => { v.dataset.reloaded = "1"; }, { once: true });
+  });
+  await page.locator("#previewToggle").click();
+  await expect(video).toHaveAttribute("data-reloaded", "1");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+    v.paused && !v.seeking && v.currentTime,
+  ), { timeout: 5000 }).toBeCloseTo(.12, 2);
+  await expect(page.locator("#previewSeek")).toHaveValue("0.12");
+  await expect(page.locator("#stage")).toHaveAttribute("aria-pressed", "false");
+});
+
 test("shows the unflashed apex on import but plays from zero, respecting a manual seek", async ({ page }) => {
   await importJump(page, [0, 0.45]);
   const video = page.locator("video.offscreen-video");

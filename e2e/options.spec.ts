@@ -234,6 +234,8 @@ test("initial programmatic selection before boot reveals the last color option",
 
 test("back navigation restores landscape, zoom and ungraded color and reveals the restored choice", async ({ page }) => {
   await openEnlarged(page);
+  // 配信先で /make から 307 を挟むとブラウザの復元対象から外れる。
+  expect(new URL(page.url()).pathname).toBe("/make/");
   // 既定は縦。既定でない横を選び、戻ってきたときに横のままかを見る。
   await chooseOption(page, "aspect", "landscape");
   await chooseOption(page, "swap", "zoom");

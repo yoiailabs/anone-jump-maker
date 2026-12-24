@@ -588,6 +588,18 @@ describe("character video rewind", () => {
     ).toBe(true);
   });
 
+  it("leaves a newer scrub alone if the preview rewind was superseded during reload", async () => {
+    const video = createReloadVideo();
+    markCharacterVideoUsed(video);
+    let current = true;
+    const rewind = rewindCharacterVideo(asVideo(video), () => current);
+    current = false;
+    video.currentTime = 0.12;
+    await rewind;
+    expect(video.loadCount).toBeGreaterThan(0);
+    expect(video.currentTime).toBe(0.12);
+  });
+
   it("resets a stuck final pose before the next pass even when the clock is already 0", async () => {
     const video = createReloadVideo();
     await rewindCharacterVideo(asVideo(video));

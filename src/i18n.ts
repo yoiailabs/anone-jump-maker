@@ -80,7 +80,9 @@ export function isJapaneseOnlyView(view: AppView): boolean {
 export function pathForApp(locale: Locale, view: AppView): string {
   if (isJapaneseOnlyView(view)) return `/${view}`;
   const prefix = locale === DEFAULT_LOCALE ? "" : `/${locale}`;
-  if (view === "studio") return `${prefix}/make`;
+  // 配信先は /make/ を直接返す。履歴が /make だと「戻る」で 307 を挟み、
+  // ブラウザがラジオボタンや手動サイズを復元できなくなる。
+  if (view === "studio") return `${prefix}/make/`;
   return prefix || "/";
 }
 

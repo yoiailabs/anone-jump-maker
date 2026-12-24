@@ -626,13 +626,13 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       studioTrace.annotatePreviewStart({ rewind_required: rewindRequired });
       if (rewindRequired) {
         compositor?.resetCharacter();
-        await rewindCharacterVideo(video);
+        await rewindCharacterVideo(video, () => gen === playGen);
       }
-      markCharacterVideoUsed(video);
       if (gen !== playGen) {
         studioTrace.finishPreviewStartIfCurrent(attempt, "superseded", { end_reason: "superseded" });
         return;
       }
+      markCharacterVideoUsed(video);
       playing = true;
       clearFeedback("preview");
       refreshButtons();
@@ -1097,9 +1097,9 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     void (async () => {
       try {
         compositor?.resetCharacter();
-        await rewindCharacterVideo(video);
-        markCharacterVideoUsed(video);
+        await rewindCharacterVideo(video, () => gen === playGen);
         if (gen !== playGen || !shouldLoopPreviewPlayback({ recording, playing })) return;
+        markCharacterVideoUsed(video);
         paint();
         await video.play();
         if (gen !== playGen) video.pause();
