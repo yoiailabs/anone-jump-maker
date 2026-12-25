@@ -4,6 +4,7 @@
 /* 既存の見た目をソース・オブ・トゥルースにする。Tailwind / shadcn より後に置く。 */
 @import "../styles.css";
 @import "./studio.css";
+@import "./pages.css";
 
 @theme inline {
   --color-sidebar-ring: var(--sidebar-ring);

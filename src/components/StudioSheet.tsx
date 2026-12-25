@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { getFeedback, subscribeFeedback } from "../feedback-store.ts";
 import { t, type Locale, type MessageKey } from "../i18n.ts";
-import { STUDIO_SIDE_QUERY, STUDIO_TABS, sheetDragOffset, sheetOpenAfterDrag, tabForKey, type StudioTab } from "../studio-sheet.ts";
+import { STUDIO_SIDE_QUERY, STUDIO_TABLET_QUERY, STUDIO_TABS, sheetDragOffset, sheetOpenAfterDrag, tabForKey, type StudioTab } from "../studio-sheet.ts";
 
 const TAB_LABELS: Record<StudioTab, MessageKey> = {
   photos: "studioTabPhotos",
@@ -13,13 +13,21 @@ const TAB_LABELS: Record<StudioTab, MessageKey> = {
 const DRAG_CLICK_GRACE_MS = 400;
 
 function subscribeSideLayout(listener: () => void): () => void {
-  const query = window.matchMedia(STUDIO_SIDE_QUERY);
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
+  const media = [STUDIO_SIDE_QUERY, STUDIO_TABLET_QUERY].map((query) => window.matchMedia(query));
+  for (const m of media) m.addEventListener("change", listener);
+  return () => {
+    for (const m of media) m.removeEventListener("change", listener);
+  };
 }
 
-const isSideLayout = () => window.matchMedia(STUDIO_SIDE_QUERY).matches;
-const notSideLayout = () => false;
+// 同じ値でプレイヤーの配置とシートの開閉・フォーカスを決める。写真や再生中の動画はマウントしたまま。
+export function useSideLayout(portrait: boolean) {
+  return useSyncExternalStore(
+    subscribeSideLayout,
+    () => window.matchMedia(STUDIO_SIDE_QUERY).matches || (portrait && window.matchMedia(STUDIO_TABLET_QUERY).matches),
+    () => false,
+  );
+}
 
 /**
  * 写真を選んだあとの編集シート。ハンドルで開閉し、ピル型タブでパネルを切り替える。
@@ -29,10 +37,12 @@ const notSideLayout = () => false;
 export function StudioSheet({
   locale,
   editing,
+  side,
   panels,
 }: {
   locale: Locale;
   editing: boolean;
+  side: boolean;
   panels: Record<StudioTab, ReactNode>;
 }) {
   const [open, setOpen] = useState(true);
@@ -41,7 +51,13 @@ export function StudioSheet({
   const drag = useRef<{ y: number; id: number; moved: boolean } | null>(null);
   const swallowClickUntil = useRef(0);
   const handleRef = useRef<HTMLButtonElement>(null);
+  const panelsRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Partial<Record<StudioTab, HTMLButtonElement | null>>>({});
+
+  // 縦に長い写真一覧をスクロールした後でも、別のタブは先頭の項目から表示する。
+  useLayoutEffect(() => {
+    if (panelsRef.current) panelsRef.current.scrollTop = 0;
+  }, [tab, editing]);
 
   // 写真を選び直して編集に入るたび、最初の形（開いた「写真」）から始める。
   useEffect(() => {
@@ -68,7 +84,12 @@ export function StudioSheet({
 
   // 横に並べるときはプレビューの高さを奪わないので、たたまずハンドルも出さない。
   // たたんだ状態は覚えておき、縦に戻したらそのまま戻す。
-  const side = useSyncExternalStore(subscribeSideLayout, isSideLayout, notSideLayout);
+  useEffect(() => {
+    // 向きが変わるなどしてドラッグ中のハンドルが隠れたら、移動量を持ち越さない。
+    if (editing && !side) return;
+    drag.current = null;
+    setOffset(0);
+  }, [editing, side]);
   const shown = open || side;
   const collapsed = editing && !shown;
   const hint = t(locale, open ? "studioSheetHintOpen" : "studioSheetHintClosed");
@@ -118,6 +139,7 @@ export function StudioSheet({
         hidden={!editing || side}
         aria-expanded={open}
         aria-controls="studioSheetBody"
+        title={hint}
         aria-label={`${hint}${t(locale, "studioSheetLabelSep")}${t(locale, open ? "studioSheetCollapse" : "studioSheetExpand")}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -177,7 +199,7 @@ export function StudioSheet({
                 </button>
               ))}
             </div>
-            <div className="sheet-panels">
+            <div className="sheet-panels" ref={panelsRef}>
               {STUDIO_TABS.map((id) => (
                 <div
                   key={id}

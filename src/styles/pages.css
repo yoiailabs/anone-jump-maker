@@ -1,0 +1,347 @@
+/* Use the available width in text units, including when only the font grows. */
+body:has(.privacy-app, #makerView:not([hidden]), #studioView[data-phase="pick"]:not([hidden])) {
+  container: page / inline-size;
+  /* Do not turn the body into a scroll container above the sticky contents. */
+  overflow-x: clip;
+}
+
+.reactions-embed,
+.site-footer-notice,
+.privacy {
+  overflow-wrap: anywhere;
+}
+
+.site-footer-notice {
+  max-width: min(100%, 40rem);
+}
+
+@container page (width < 18rem) {
+  .link-banners {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .link-banners li:nth-child(odd) {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .link-banner {
+    padding-inline: 0.55rem;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Phones keep the short, single-column path from the sample to the maker. */
+.maker-intro,
+.legal-contents {
+  display: none;
+}
+
+.maker-story {
+  margin-top: var(--space-md);
+}
+
+/* Give the sample its own column once there is room for both the action and the film. */
+@media (min-width: 44rem), (max-height: 32rem) {
+  @container page (min-width: 30rem) {
+    .app:has(> #makerView:not([hidden])),
+    .app:has(> #studioView[data-phase="pick"]:not([hidden])) {
+      --page-pad-x: clamp(2rem, 5vw, 4rem);
+      --page-pad-bottom: var(--space-xl);
+      width: min(100%, 76rem);
+    }
+
+    #makerView .hero,
+    #studioView[data-phase="pick"]:not([hidden]) {
+      display: grid;
+      grid-template-columns: minmax(min(17rem, 46%), 0.8fr) minmax(0, 1.2fr);
+      column-gap: clamp(2.5rem, 6vw, 6rem);
+      align-content: center;
+    }
+
+    #makerView .hero {
+      grid-template-areas:
+        "title film"
+        "intro film"
+        "make film"
+        "more film";
+      row-gap: clamp(1rem, 2.8svh, 1.65rem);
+      min-height: clamp(32rem, min(75vw, 100svh - 5.5rem), 44rem);
+      padding-block: 3rem 2rem;
+    }
+
+    #makerTitle {
+      grid-area: title;
+      margin: 0;
+    }
+
+    #makerTitle .hero-logo {
+      width: min(100%, 25rem);
+    }
+
+    .maker-intro {
+      display: block;
+      grid-area: intro;
+      margin: 0;
+      font-weight: 700;
+      font-size: clamp(0.95rem, 1.4vw, 1.15rem);
+      line-height: 1.6;
+      text-wrap: balance;
+    }
+
+    #makerView .make-cta {
+      grid-area: make;
+    }
+
+    .maker-story {
+      grid-area: more;
+      margin: 0;
+    }
+
+    .maker-story .btn.ghost {
+      padding-inline: 0.625rem;
+      font-size: clamp(0.86rem, 1.55vw, 1rem);
+      text-wrap: balance;
+    }
+
+    #makerView .hero .loop-wrap {
+      grid-area: film;
+      align-self: center;
+      margin: 0 0 var(--loop-shadow-y);
+    }
+
+    #makerView .loop-link {
+      width: 100%;
+    }
+
+    #makerView .header-github,
+    #makerView .header-github-icon {
+      width: 1.45rem;
+      height: 1.45rem;
+    }
+
+    #studioView[data-phase="pick"]:not([hidden]) {
+      grid-template-areas:
+        "brand target"
+        "choose target"
+        "langs langs";
+      min-height: min(44rem, 100svh - 14rem);
+      padding-block-start: clamp(1rem, 4svh, 3rem);
+    }
+
+    #studioView[data-phase="pick"] .studio-top {
+      grid-area: brand;
+      align-self: end;
+      text-wrap: balance;
+    }
+
+    #studioView[data-phase="pick"] .make-note {
+      font-size: 0.92rem;
+      line-height: 1.7;
+      text-wrap: balance;
+    }
+
+    #studioView[data-phase="pick"] .studio-sheet {
+      grid-area: choose;
+    }
+
+    #studioView[data-phase="pick"] .studio-player {
+      grid-area: target;
+    }
+
+    #studioView[data-phase="pick"] .stage {
+      height: clamp(15rem, 52svh, 30rem);
+    }
+
+    #studioView[data-phase="pick"] .studio-empty-mark {
+      width: 7rem;
+    }
+
+    #studioView[data-phase="pick"] .lang-switch {
+      grid-area: langs;
+      margin-top: var(--space-md);
+    }
+  }
+}
+
+@container page (min-width: 44rem) {
+  #makerView .notes {
+    gap: clamp(2.5rem, 6vw, 5rem);
+    padding-top: var(--space-lg);
+    border-top: 1px solid var(--rule);
+  }
+
+  .links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    gap: 1rem clamp(1.5rem, 4vw, 4rem);
+  }
+
+  .link-banners {
+    grid-auto-rows: 1fr;
+  }
+
+  .link-banner {
+    height: 100%;
+    gap: 0.65rem;
+    padding: 0.5rem clamp(0.75rem, 1.8vw, 1.7rem);
+    font-size: clamp(0.88rem, 1.3vw, 1rem);
+  }
+
+  .official-mv {
+    grid-area: 1 / 2 / 3;
+    gap: var(--space-sm);
+  }
+
+  .notes :is(.links-title, .official-mv-title, .reactions-title) {
+    font-size: 1.15rem;
+  }
+
+  .reactions-embed {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    align-items: start;
+    gap: 1.75rem;
+  }
+
+  .lang-switch,
+  .site-footer {
+    font-size: 0.875rem;
+  }
+
+  .site-footer-links {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+/* Short landscape screens still need the action above the fold. */
+@media (max-height: 32rem) {
+  .app:has(> #makerView:not([hidden])),
+  .app:has(> #studioView[data-phase="pick"]:not([hidden])) {
+    --page-pad-top: 0.75rem;
+    --page-pad-x: 1.25rem;
+  }
+
+  #makerTitle {
+    margin-block-start: 0;
+  }
+
+  #makerView .hero {
+    min-height: 0;
+    padding-block: 1.25rem 0;
+    row-gap: 0.875rem;
+  }
+
+  #makerTitle .hero-logo,
+  #studioView .studio-top .hero-logo {
+    width: min(100%, 44svh);
+  }
+
+  #makerView .hero .loop-wrap {
+    margin-block-start: 0.625rem;
+    margin-block-end: calc(var(--loop-shadow-y) + 1rem);
+  }
+
+  #makerView .loop-link {
+    max-width: 132svh;
+  }
+
+  #studioView[data-phase="pick"]:not([hidden]) {
+    padding-top: 0.5rem;
+    row-gap: 0.75rem;
+  }
+
+  #studioView[data-phase="pick"] .studio-top {
+    gap: 0.375rem;
+  }
+
+  #studioView[data-phase="pick"] .stage {
+    height: clamp(9rem, 60svh, 15rem);
+  }
+
+  #studioView[data-phase="pick"] .studio-empty-mark {
+    width: 4.5rem;
+  }
+}
+
+/* Keep long documents readable and navigation available as the text scrolls. */
+@container page (min-width: 56rem) {
+  .privacy-app {
+    display: grid;
+    grid-template-columns: minmax(15rem, 20rem) minmax(0, 44rem);
+    width: min(100%, 73rem);
+    padding-inline: clamp(2rem, 4vw, 3rem);
+    align-items: start;
+  }
+
+  .privacy-app .hero {
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 2rem);
+    text-align: left;
+  }
+
+  .privacy-app .header-lockup {
+    align-self: start;
+    margin: 0;
+  }
+
+  .privacy-app .hero h1 {
+    font-size: 1.25rem;
+    margin-block: 1.25rem;
+  }
+
+  .legal-contents {
+    display: grid;
+    overflow-y: auto;
+  }
+
+  .legal-contents a {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.55rem;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    font-weight: 700;
+    text-decoration: none;
+    color: var(--ink);
+    border-top: 1px solid var(--rule);
+    outline-offset: -3px;
+  }
+
+  .legal-contents a:is(:hover, :focus-visible) {
+    background: var(--card);
+  }
+
+  .privacy {
+    gap: var(--space-lg);
+  }
+
+  .privacy section {
+    gap: 0.75rem;
+    scroll-margin-block-start: 2rem;
+  }
+
+  .privacy h2 {
+    font-size: 1.13rem;
+  }
+
+  .privacy :is(p, li) {
+    font-size: 1rem;
+    line-height: 1.85;
+    text-wrap: pretty;
+  }
+
+  .privacy-back {
+    grid-column: 2;
+  }
+
+  .privacy-app .site-footer {
+    grid-column: 1 / -1;
+  }
+}

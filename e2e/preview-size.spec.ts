@@ -47,8 +47,9 @@ function measure(page: Page) {
 }
 
 for (const { locale, ...viewport } of viewports) {
-  // 横長で操作バーとシートを並べられる画面は左右に分ける（STUDIO_SIDE_QUERY）。
-  const side = viewport.width > viewport.height && viewport.width >= 30 * 16;
+  // 横持ちでは常に、縦持ちタブレットでは縦動画のときに横並び。
+  const wide = viewport.width > viewport.height;
+  const tablet = viewport.width === 768;
   test(`${locale}: preview fits available width and player height at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await blockAnalytics(page);
@@ -87,9 +88,13 @@ for (const { locale, ...viewport } of viewports) {
       expect(size.width).toBeGreaterThan(100);
       // The frame must wrap the canvas exactly, without a border-sized gap.
       expect(Math.abs(size.frameHeight - size.height - size.borderY)).toBeLessThan(1);
-      // The editor sheet never covers the preview: below it, or beside it on wide screens.
+      // A drawer can cover part of the picture, but not playback controls.
+      const side = wide || (tablet && aspect === "portrait");
       if (side) expect(size.stage.x + size.stage.width).toBeLessThanOrEqual(size.sheet.x + 0.5);
-      else expect(size.stage.y + size.stage.height).toBeLessThanOrEqual(size.sheet.y + 0.5);
+      else {
+        expect(size.seek.y + size.seek.height).toBeLessThanOrEqual(size.sheet.y + 0.5);
+        expect(size.mute.y + size.mute.height).toBeLessThanOrEqual(size.sheet.y + 0.5);
+      }
       // Every screen shows preview and sheet together in one screen, without page scroll.
       expect(size.view.y).toBeGreaterThanOrEqual(-0.5);
       expect(size.view.y + size.view.height).toBeLessThanOrEqual(viewport.height + 1);
@@ -107,18 +112,19 @@ for (const { locale, ...viewport } of viewports) {
         expect(control.y + control.height).toBeLessThanOrEqual(frame.y + frame.height);
       }
       expect(seek.x + seek.width).toBeLessThan(mute.x);
-      expect(play.y + play.height).toBeLessThan(seek.y);
+      if (!side && aspect === "portrait") expect(seek.y + seek.height).toBeLessThan(play.y);
+      else expect(play.y + play.height).toBeLessThan(seek.y);
       await expect(page.locator("#saveBtn")).toBeEnabled();
     }
 
-    // Portrait is height-limited on phones; folding the sheet gives it the room.
+    // The portrait frame does not follow the drawer.
     const open = await measure(page);
     if (viewport.height >= 800) {
       // Even with the sheet open, tall screens keep a usable portrait preview.
       expect(open.width).toBeGreaterThan(140);
       expect(open.height).toBeGreaterThan(viewport.height * 0.3);
     }
-    if (side) {
+    if (wide || tablet) {
       // Side by side, the sheet takes no height from the preview, so it does not fold.
       await expect(page.locator("#sheetHandle")).toBeHidden();
       await expect(page.locator("#studioSheetBody")).not.toHaveAttribute("inert");
@@ -130,7 +136,9 @@ for (const { locale, ...viewport } of viewports) {
     await expect(page.locator("#sheetHandle")).toHaveAttribute("aria-expanded", "false");
     await expect.poll(async () => (await measure(page)).sheet.height).toBeLessThan(open.sheet.height / 2);
     const closed = await measure(page);
-    expect(closed.width).toBeGreaterThanOrEqual(open.width - 0.5);
+    expect(closed.stage).toEqual(open.stage);
+    expect(closed.width).toEqual(open.width);
+    expect(closed.height).toEqual(open.height);
     expect(Math.abs(closed.width - Math.min(closed.availableWidth, closed.availableHeight * 9 / 16))).toBeLessThan(2);
     if (viewport.height >= 800) expect(closed.height).toBeGreaterThan(viewport.height * 0.55);
   });

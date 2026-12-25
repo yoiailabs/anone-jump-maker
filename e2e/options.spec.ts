@@ -104,13 +104,16 @@ for (const { locale, width, fontSize } of layoutCases) {
         }
       }
     }
-    // シートはプレビューに重ならない。
-    const gap = await page.evaluate(() => {
-      const sheet = document.querySelector(".studio-sheet")!.getBoundingClientRect();
-      const stage = document.querySelector("#stage")!.getBoundingClientRect();
-      return Math.max(sheet.top - stage.bottom, sheet.left - stage.right);
+    // 広い画面は映像の横に、スマホでは映像に重ねても再生操作は覆わない。
+    const { stage, tray, play, transport } = await page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect().toJSON() as DOMRect;
+      return { stage: box("#stage"), tray: box(".studio-sheet"), play: box("#previewToggle"), transport: box("#previewTransport") };
     });
-    expect(gap).toBeGreaterThanOrEqual(0);
+    if (width >= 768) expect(stage.right).toBeLessThanOrEqual(tray.left + 0.5);
+    else {
+      expect(Math.max(play.bottom, transport.bottom)).toBeLessThanOrEqual(tray.top);
+      expect(tray.top - stage.top).toBeGreaterThan(stage.height * 0.7);
+    }
   });
 }
 

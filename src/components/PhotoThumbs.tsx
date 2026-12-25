@@ -239,14 +239,31 @@ function SortableThumb({
       onKeyDown={(event) => {
         if (locked) return;
         if (event.target instanceof Element && event.target.closest(".thumb-remove")) return;
-        if (event.key === "ArrowLeft") {
+        const moveFocused = (delta: number) => {
           event.preventDefault();
-          onMove(-1);
+          const cell = event.currentTarget;
+          onMove(delta);
+          // DOM の並べ替えだけでは、フォーカスが画面外に移っても自動でスクロールしない。
+          requestAnimationFrame(() => {
+            if (document.activeElement === cell) cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+          });
+        };
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          // 列数は画像や画面の向きではなく、実際に折り返した位置から調べる。
+          const list = event.currentTarget.parentElement;
+          if (!list) return;
+          const cells = [...list.querySelectorAll<HTMLElement>("[data-photo-id]")];
+          const columns = cells.findIndex((cell) => cell.offsetTop !== cells[0].offsetTop);
+          if (columns <= 0) return;
+          moveFocused(event.key === "ArrowUp" ? -columns : columns);
+          return;
+        }
+        if (event.key === "ArrowLeft") {
+          moveFocused(-1);
           return;
         }
         if (event.key === "ArrowRight") {
-          event.preventDefault();
-          onMove(1);
+          moveFocused(1);
           return;
         }
         if (event.key === "Delete" || event.key === "Backspace") {
