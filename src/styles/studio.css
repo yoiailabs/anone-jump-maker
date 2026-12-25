@@ -97,6 +97,15 @@
   gap: var(--space-sm);
 }
 
+/* 編集に必要なファイルがなければ、使えない写真選択の代わりに再読み込みを案内する。 */
+#studioView .make-cta:has(#photoFeedback button) .pick-row {
+  display: none;
+}
+
+#studioView #photoFeedback .btn {
+  margin-top: var(--space-sm);
+}
+
 #studioView[data-phase="pick"] .studio-sheet {
   order: 1;
   margin-top: 0;
@@ -1046,6 +1055,7 @@ html:has(#studioLeave[open]) {
 
 /* styles.css の無効表示（塗り替え）は #studioView の色指定に負けるので、この画面では薄くして示す。
    選択中のチップは生成中も選択色のまま残すので対象外。 */
+#studioView .studio-empty:disabled,
 #studioView .btn.preview-save-btn:disabled,
 #studioView .file-btn:has(input:disabled),
 #studioView .preview-toggle.btn:disabled,

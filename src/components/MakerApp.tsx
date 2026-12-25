@@ -1,6 +1,7 @@
 import { COLOR_FILTERS, colorFilterLabel } from "../color-filter.ts";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { ArrowUpRight, Disc3 } from "lucide-react";
+import { reloadPage, watchModuleErrors } from "../reload.ts";
 import { initSentry, reportError } from "../sentry.ts";
 import { HeaderGitHub } from "@/components/HeaderGitHub.tsx";
 import { LanguageNav } from "@/components/LanguageNav.tsx";
@@ -26,11 +27,6 @@ import { scheduleHeroLogoHop } from "../hero-logo-hop.ts";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { ExportActions } from "../app.ts";
-
-const PhotoThumbs = lazy(async () => {
-  const { PhotoThumbs: Thumbs } = await import("@/components/PhotoThumbs.tsx");
-  return { default: Thumbs };
-});
 
 function PreviewChrome({ locale }: { locale: Locale }) {
   const { playing, enabled } = useSyncExternalStore(subscribePreviewChrome, getPreviewChrome, getPreviewChrome);
@@ -65,20 +61,6 @@ function PreviewStatus({ locale }: { locale: Locale }) {
         <path d="M8 6.2h2.7v11.6H8Zm5.3 0H16v11.6h-2.7Z" fill="currentColor" />
       </svg>
     </span>
-  );
-}
-
-function PhotoThumbsSlot({ locale }: { locale: Locale }) {
-  const { photos } = useSyncExternalStore(
-    subscribePhotoThumbs,
-    getPhotoThumbsState,
-    getPhotoThumbsState,
-  );
-  if (photos.length === 0) return null;
-  return (
-    <Suspense fallback={null}>
-      <PhotoThumbs locale={locale} />
-    </Suspense>
   );
 }
 
@@ -191,8 +173,10 @@ function PhotoMark() {
 
 export default function MakerApp({ initialView, locale }: MakerAppProps) {
   const started = useRef(false);
+  const [bootFailed, setBootFailed] = useState(false);
   const exportActions = useRef<ExportActions | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [PhotoThumbs, setPhotoThumbs] = useState<ComponentType<{ locale: Locale }> | null>(null);
   const addPhotos = useRef<((files: File[]) => void) | null>(null);
   const landingLogoRef = useRef<HTMLImageElement>(null);
   const options = useSyncExternalStore(subscribeOptions, getOptions, getInitialOptions);
@@ -240,6 +224,8 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
   const linksHtml = linkBannersHtml(undefined, locale);
   const reactionsHtml = reactionEmbedHtml();
 
+  useEffect(watchModuleErrors, []);
+
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -257,6 +243,10 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
     void import("../app.ts")
       .then(({ boot }) => boot(root, {
         locale,
+        preparePhotoThumbs: async () => {
+          const { PhotoThumbs } = await import("@/components/PhotoThumbs.tsx");
+          setPhotoThumbs(() => PhotoThumbs);
+        },
         onPhotoDropReady: (add) => {
           addPhotos.current = add;
         },
@@ -266,7 +256,7 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
       }))
       .catch((error: unknown) => {
         reportError(error);
-        root.textContent = error instanceof Error ? error.message : t(locale, "makerBootFailed");
+        setBootFailed(true);
       });
     return () => {
       window.clearTimeout(sentryTimer);
@@ -291,7 +281,15 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
 
   return (
     <>
-      <div className="app">
+      {bootFailed && (
+        <div className="app" role="alert">
+          <p>{t(locale, "makerBootFailed")}</p>
+          <Button variant="site" type="button" className="btn" onClick={reloadPage}>
+            {t(locale, "makerReload")}
+          </Button>
+        </div>
+      )}
+      <div className="app" hidden={bootFailed}>
         <div className="app-view" id="makerView" hidden={makerHidden}>
           <header className="hero">
             <HeaderGitHub id="makerHeaderGitHub" locale={locale} />
@@ -514,7 +512,7 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
                     </div>
                     <LiveFeedback id="photoFeedback" place="photo" />
                   </div>
-                  <PhotoThumbsSlot locale={locale} />
+                  {editing && PhotoThumbs && <PhotoThumbs locale={locale} />}
                 </div>
               ),
               motion: optionRows(PANEL_ROWS.motion),
@@ -631,6 +629,16 @@ function LiveFeedback({ id, place }: { id: string; place: FeedbackPlace }) {
       hidden={snap.text.length === 0}
     >
       {snap.text}
+      {snap.action && (
+        <Button
+          variant="site"
+          type="button"
+          className={place === "photo" ? "btn" : "feedback-action"}
+          onClick={snap.action.run}
+        >
+          {snap.action.label}
+        </Button>
+      )}
     </p>
   );
 }
