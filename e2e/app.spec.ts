@@ -42,7 +42,11 @@ test("boots the maker with preview and save disabled until a photo is chosen", a
   await expect(loop).toBeInViewport({ ratio: 1 });
   const ctaBoxOnBoot = await makeCta.boundingBox();
   const loopBoxOnBoot = await loop.boundingBox();
-  expect(loopBoxOnBoot && ctaBoxOnBoot && loopBoxOnBoot.y + loopBoxOnBoot.height <= ctaBoxOnBoot.y + 1).toBe(true);
+  // 縦に並ぶ端末でも、横に並ぶ端末でも、サンプルが主ボタンを覆わない。
+  expect(loopBoxOnBoot && ctaBoxOnBoot && (
+    loopBoxOnBoot.y + loopBoxOnBoot.height <= ctaBoxOnBoot.y + 1 ||
+    ctaBoxOnBoot.x + ctaBoxOnBoot.width <= loopBoxOnBoot.x + 1
+  )).toBe(true);
   const html = await page.request.get("/").then((response) => response.text());
   expect(html).not.toMatch(/<script[^>]+src="https:\/\/www\.googletagmanager\.com/);
   expect(html).not.toContain('src="/official-assets/jump-loop.mp4"');
@@ -371,10 +375,17 @@ test("shows each photo's playback positions on its thumbnail", async ({ page }) 
         rowBox.right <= thumbBox.right + 1 &&
         rowBox.bottom <= thumbBox.bottom + 1,
       separate: second.left >= first.right - 1,
+      // Don't let half a two-digit position look like a different number.
+      partial: badges.some((badge) => {
+        const box = badge.getBoundingClientRect();
+        return box.top < rowBox.bottom - 1 && box.left < rowBox.right - 1 &&
+          (box.right > rowBox.right + 1 || box.bottom > rowBox.bottom + 1);
+      }),
     };
   });
   expect(clip?.inside).toBe(true);
   expect(clip?.separate).toBe(true);
+  expect(clip?.partial).toBe(false);
 });
 
 test("reorders photos by drag and drop", async ({ page }) => {
@@ -404,15 +415,18 @@ test("reorders photos by drag and drop", async ({ page }) => {
     playbackPositions(1, 2).map(String),
   );
 
+  // Narrow screens use a swipeable strip. With space next to the movie, rows scroll vertically instead.
+  const side = !(await page.locator("#sheetHandle").isVisible());
   const thumbsStyle = await page.locator("#thumbs").evaluate((el) => {
     const style = getComputedStyle(el);
-    return { wrap: style.flexWrap, overflowX: style.overflowX };
+    return { layout: style.display, wrap: style.flexWrap, overflowX: style.overflowX };
   });
-  expect(thumbsStyle.wrap).toBe("nowrap");
-  expect(thumbsStyle.overflowX).toBe("auto");
-  await expect
-    .poll(async () => page.locator(".thumb").first().evaluate((el) => getComputedStyle(el).touchAction))
-    .toBe("pan-x");
+  if (side) expect(thumbsStyle.layout).toBe("grid");
+  else {
+    expect(thumbsStyle.wrap).toBe("nowrap");
+    expect(thumbsStyle.overflowX).toBe("auto");
+  }
+  await expect(page.locator(".thumb").first()).toHaveCSS("touch-action", side ? "pan-y" : "pan-x");
 });
 
 test("a touch swipe does not reorder photos without a long press", async ({ page }) => {

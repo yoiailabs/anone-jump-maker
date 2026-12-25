@@ -9,7 +9,7 @@ import { OfficialMvEmbed } from "@/components/OfficialMvEmbed.tsx";
 import { SiteFooter } from "@/components/SiteFooter.tsx";
 import { pathForApp, t, type AppView, type Locale, type MessageKey } from "../i18n.ts";
 import { studioStatusKey, type StudioTab } from "../studio-sheet.ts";
-import { StudioSheet } from "@/components/StudioSheet.tsx";
+import { StudioSheet, useSideLayout } from "@/components/StudioSheet.tsx";
 import { StudioBack } from "@/components/StudioBack.tsx";
 import { ASPECT_MODES, DEFAULT_ASPECT, DEFAULT_SWAP_STYLE } from "../layout.ts";
 import { JUMP_LOOP_WATCH_HREF, linkBannersHtml } from "../links.ts";
@@ -172,10 +172,18 @@ function AspectSwitch({ label, options }: {
   );
 }
 
-function PlusMark() {
+function PhotoMark() {
   return (
-    <svg className="studio-empty-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+    <svg className="studio-empty-mark" viewBox="0 0 100 84" aria-hidden="true" focusable="false"
+      fill="var(--studio-surface)" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="13" y="11" width="58" height="50" rx="7" transform="rotate(-12 42 36)" />
+      <g transform="rotate(6 56 46)">
+        <rect x="24" y="18" width="64" height="56" rx="8" />
+        <path d="M25 60 43 40 59 56 68 47 87 65" fill="none" />
+        <circle cx="58" cy="34" r="5" fill="currentColor" stroke="none" />
+      </g>
+      <circle cx="81" cy="19" r="16" fill="currentColor" stroke="var(--studio-surface)" />
+      <path d="M81 12v14M74 19h14" stroke="var(--studio-surface)" />
     </svg>
   );
 }
@@ -183,8 +191,11 @@ function PlusMark() {
 export default function MakerApp({ initialView, locale }: MakerAppProps) {
   const started = useRef(false);
   const exportActions = useRef<ExportActions | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const addPhotos = useRef<((files: File[]) => void) | null>(null);
   const landingLogoRef = useRef<HTMLImageElement>(null);
   const options = useSyncExternalStore(subscribeOptions, getOptions, getInitialOptions);
+  const side = useSideLayout(options.aspect === "portrait");
   const initial = getInitialOptions();
   const optionChoices = {
     aspect: ASPECT_MODES.map((value) => ({
@@ -245,6 +256,9 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
     void import("../app.ts")
       .then(({ boot }) => boot(root, {
         locale,
+        onPhotoDropReady: (add) => {
+          addPhotos.current = add;
+        },
         onExportActionsReady: (actions) => {
           exportActions.current = actions;
         },
@@ -291,6 +305,7 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
                 decoding="async"
               />
             </h1>
+            <p className="maker-intro">{t(locale, "makerIntro")}</p>
             <div className="loop-wrap">
               <JumpLoop
                 href={JUMP_LOOP_WATCH_HREF}
@@ -306,30 +321,29 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
                 {t(locale, "makerMakeVideo")}
               </Button>
             </div>
+            <section className="maker-story">
+              <p className="hero-more">
+                <Button
+                  variant="site"
+                  nativeButton={false}
+                  render={
+                    <a
+                      id="toCommunity"
+                      className="btn ghost"
+                      href={MORE_JUMPS_HREF}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }
+                >
+                  {t(locale, "communityToCommunity")}
+                </Button>
+              </p>
+              <p className="hero-hashtags" id="landingHashtags">
+                {SHARE_TEXT}
+              </p>
+            </section>
           </header>
-
-          <section className="maker-story">
-            <p className="hero-more">
-              <Button
-                variant="site"
-                nativeButton={false}
-                render={
-                  <a
-                    id="toCommunity"
-                    className="btn ghost"
-                    href={MORE_JUMPS_HREF}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  />
-                }
-              >
-                {t(locale, "communityToCommunity")}
-              </Button>
-            </p>
-            <p className="hero-hashtags" id="landingHashtags">
-              {SHARE_TEXT}
-            </p>
-          </section>
 
           <footer className="notes">
             <nav className="links" aria-labelledby="linksTitle">
@@ -352,7 +366,13 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
             <LanguageNav locale={locale} view="maker" />
           </footer>
         </div>
-        <div className="app-view" id="studioView" hidden={studioHidden} data-phase={editing ? "edit" : "pick"}>
+        <div
+          className="app-view"
+          id="studioView"
+          hidden={studioHidden}
+          data-phase={editing ? "edit" : "pick"}
+          data-layout={side ? "side" : "overlay"}
+        >
           <header className="studio-top">
             <a id="studioHome" href={pathForApp(locale, "maker")}>
               <img
@@ -403,8 +423,22 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
                   id="studioEmpty"
                   tabIndex={-1}
                   aria-label={t(locale, "studioEmpty")}
+                  data-over={dragOver || undefined}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    const accept = !event.currentTarget.disabled && event.dataTransfer.types.includes("Files");
+                    event.dataTransfer.dropEffect = accept ? "copy" : "none";
+                    setDragOver(accept);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDragOver(false);
+                    if (!event.currentTarget.disabled) addPhotos.current?.([...event.dataTransfer.files]);
+                  }}
                 >
-                  <PlusMark />
+                  <PhotoMark />
+                  <span className="drop-hint">{t(locale, "studioDrop")}</span>
                 </button>
                 <PreviewChrome locale={locale} />
                 <div className="preview-transport" id="previewTransport">
@@ -447,6 +481,7 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
           <StudioSheet
             locale={locale}
             editing={editing}
+            side={side}
             panels={{
               photos: (
                 <div className="studio-photos">

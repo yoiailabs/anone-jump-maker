@@ -15,29 +15,44 @@ async function edit(page: Page, path = "/make/") {
 // 枠の中で最大でも、枠そのものが小さい退行は見逃す。実際の映像の長辺を画面に対して測る。
 test("rotating a phone or tablet leaves room for the movie with the editor open", async ({ page }) => {
   await edit(page);
-  for (const [width, height] of [[320, 568], [390, 844], [744, 1133], [1024, 1366]] as const) {
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [744, 1133], [1024, 1366]] as const) {
     for (const wide of [false, true]) {
       const viewport = wide ? { width: height, height: width } : { width, height };
       await page.setViewportSize(viewport);
-      await expect(page.locator("#sheetHandle")).toBeVisible({ visible: !wide });
       await expect(page.locator("#studioSheetBody")).not.toHaveAttribute("inert");
       for (const aspect of ["portrait", "landscape"] as const) {
         await chooseOption(page, "aspect", aspect);
         await expect(page.locator("#stage")).toHaveAttribute("data-aspect", aspect);
-        const { canvas, sheet } = await page.evaluate(() => ({
+        const side = wide || (width >= 744 && aspect === "portrait");
+        await expect(page.locator("#sheetHandle")).toBeVisible({ visible: !side });
+        const { canvas, sheet, controls } = await page.evaluate(() => ({
+          controls: document.querySelector("#previewTransport")!.getBoundingClientRect().toJSON() as DOMRect,
           canvas: document.querySelector(".stage-canvas")!.getBoundingClientRect().toJSON() as DOMRect,
           sheet: document.querySelector(".studio-sheet")!.getBoundingClientRect().toJSON() as DOMRect,
         }));
         const name = `${viewport.width}x${viewport.height} ${aspect}`;
         if (aspect === "portrait") {
-          // 横持ちは操作バー以外、縦持ちは編集シートを出しても画面のほぼ半分以上を使う。
-          expect(canvas.height, name).toBeGreaterThanOrEqual(viewport.height * (wide ? 0.7 : 0.48));
+          // 編集中も高さを活用する。スマホでは横幅いっぱい、タブレットではツールと横並び。
+          expect(canvas.height, name).toBeGreaterThanOrEqual(viewport.height * (side ? 0.7 : 0.75));
+          if (!side) {
+            const fitted = Math.min(viewport.width - 16, (viewport.height - 128) * 9 / 16);
+            expect(canvas.width, name).toBeGreaterThanOrEqual(fitted - 1);
+          }
         } else {
           // 横動画は左右に小さな余白だけ。横持ちは設定パネルを除いた幅と高さの狭い方で決まる。
           const available = wide ? Math.min(sheet.left, (viewport.height - 80) * 16 / 9) : viewport.width;
           expect(canvas.width, name).toBeGreaterThanOrEqual(available - 32);
         }
-        expect(wide ? sheet.left - canvas.right : sheet.top - canvas.bottom, name).toBeGreaterThanOrEqual(-0.5);
+        const overlay = !side && aspect === "portrait";
+        if (overlay) {
+          // 空だけが見え、ジャンプする顔が操作で隠れる配置に戻さない。
+          expect(canvas.bottom).toBeGreaterThan(sheet.top);
+          expect(sheet.top - canvas.top, name).toBeGreaterThan(canvas.height * 0.7);
+          expect(controls.bottom - canvas.top, name).toBeLessThan(canvas.height * 0.4);
+        } else {
+          expect(side ? sheet.left - canvas.right : sheet.top - canvas.bottom, name).toBeGreaterThanOrEqual(-0.5);
+        }
+        if (!side) expect(controls.bottom, name).toBeLessThanOrEqual(sheet.top + 0.5);
       }
     }
   }
@@ -45,23 +60,25 @@ test("rotating a phone or tablet leaves room for the movie with the editor open"
 
 test("compact controls remain separate and reachable with enlarged text", async ({ page }) => {
   await edit(page, "/en/make/");
-  for (const { fontSize, ...viewport } of [
+  for (const { fontSize, side = false, ...viewport } of [
     { width: 320, height: 568, fontSize: 160 },
-    { width: 568, height: 320, fontSize: 160 },
+    { width: 568, height: 320, fontSize: 160, side: true },
     { width: 375, height: 480, fontSize: 200 },
     { width: 320, height: 448, fontSize: 200 },
     { width: 414, height: 480, fontSize: 200 },
+    { width: 320, height: 360, fontSize: 200 },
+    { width: 420, height: 320, fontSize: 100 },
   ]) {
     await page.setViewportSize(viewport);
     await page.addStyleTag({ content: `html { font-size: ${fontSize}% !important; }` });
     // フォント環境に依存せず、低い画面で英語のヒントが折り返す場合も調べる。
     if (viewport.width === 414) await page.addStyleTag({ content: ".sheet-hint { letter-spacing: 0.12em; }" });
     await page.evaluate(() => document.fonts.ready);
-    await expect(page.locator("#sheetHandle")).toBeVisible({ visible: viewport.width < viewport.height });
+    await expect(page.locator("#sheetHandle")).toBeVisible({ visible: !side });
     for (const aspect of ["portrait", "landscape"] as const) {
       await chooseOption(page, "aspect", aspect);
       await expect(page.locator("#stage")).toHaveAttribute("data-aspect", aspect);
-      const problems = await page.evaluate((aspect) => {
+      const problems = await page.evaluate(({ aspect, side }) => {
         const issues: string[] = [];
         const controls = document.querySelectorAll(
           ".studio-back, #saveBtn, .aspect-switch label, #previewToggle, #previewSeek, #muteBtn, .sheet-tab, .thumb-remove",
@@ -76,7 +93,16 @@ test("compact controls remain separate and reachable with enlarged text", async 
         }
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         if (box("#previewToggle").top < box("#stage").top) issues.push("play clipped");
-        if (box("#previewToggle").bottom > box("#previewSeek").top) issues.push("play overlaps seek");
+        const play = box("#previewToggle");
+        const seek = box("#previewSeek");
+        if (play.bottom > seek.top && seek.bottom > play.top && play.right > seek.left && seek.right > play.left) {
+          issues.push("play overlaps seek");
+        }
+        const sheet = box(".studio-sheet");
+        if (!side && Math.max(play.bottom, box("#previewTransport").bottom) > sheet.top + 0.5) {
+          issues.push("panel covers playback");
+        }
+        if (box(".sheet-panels").height < 44) issues.push("options too short");
         if (box("#previewSeek").right >= box("#muteBtn").left) issues.push("seek and mute need separate space");
         const canvas = box(".stage-canvas");
         const stage = box("#stage");
@@ -89,7 +115,7 @@ test("compact controls remain separate and reachable with enlarged text", async 
         }
         if (document.documentElement.scrollHeight > innerHeight) issues.push("page scrolls");
         return issues;
-      }, aspect);
+      }, { aspect, side });
       expect(problems, `${viewport.width}x${viewport.height} ${aspect}`).toEqual([]);
     }
   }

@@ -1,8 +1,9 @@
 export const STUDIO_TABS = ["photos", "motion", "look"] as const;
 export type StudioTab = (typeof STUDIO_TABS)[number];
 
-/** 横長で操作バーとシートを並べられるときはシートを常に開く。studio.css と揃える。 */
+/** 横持ちは左右に配置。縦持ちでも縦動画の横に編集パネルが収まるタブレットでは同じ配置にする。 */
 export const STUDIO_SIDE_QUERY = "(orientation: landscape) and (min-width: 30rem)";
+export const STUDIO_TABLET_QUERY = "(min-width: 40rem) and (min-aspect-ratio: 5/8)";
 
 /** これより長く縦に引いたら開閉する。短い揺れはタップ扱い。 */
 export const SHEET_DRAG_THRESHOLD = 40;

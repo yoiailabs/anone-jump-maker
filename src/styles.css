@@ -1402,8 +1402,10 @@ a.btn:focus-visible {
   right: 0.32rem;
   bottom: 0.32rem;
   display: flex;
-  flex-wrap: nowrap;
-  align-items: flex-end;
+  /* 入りきらない番号は次の行に送り、数字の途中で切らずに1行だけ表示する。 */
+  --badge-size: 1.2rem;
+  flex-wrap: wrap;
+  max-height: var(--badge-size);
   gap: 0.12rem;
   overflow: hidden;
   pointer-events: none;
@@ -1411,8 +1413,8 @@ a.btn:focus-visible {
 
 .thumb-index {
   flex: 0 0 auto;
-  min-width: 1.2rem;
-  height: 1.2rem;
+  min-width: var(--badge-size);
+  height: var(--badge-size);
   padding: 0 0.28rem;
   border-radius: 0.4rem;
   border: 2px solid var(--ink);

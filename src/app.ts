@@ -110,6 +110,7 @@ export type ExportActions = {
 export type BootOptions = {
   locale?: Locale;
   onExportActionsReady?: (actions: ExportActions) => void;
+  onPhotoDropReady?: (add: (files: File[]) => void) => void;
 };
 
 export async function boot(root: HTMLElement, options: BootOptions = {}): Promise<void> {
@@ -1239,6 +1240,11 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       }
     }
   };
+
+  // ドロップでも選択ダイアログと同じ画像判定・枚数制限・読み込み中のロックを使う。
+  options.onPhotoDropReady?.((files) => {
+    if (activeView === "studio" && !studioEmpty.hidden && !picker.disabled) void ingestPhotoFiles(files);
+  });
 
   picker.addEventListener("click", () => {
     if (picker.disabled) return;

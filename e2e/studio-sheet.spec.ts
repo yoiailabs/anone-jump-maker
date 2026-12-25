@@ -21,7 +21,8 @@ function rects(page: Page) {
       const { top, bottom, left, right, height, width } = document.querySelector(selector)!.getBoundingClientRect();
       return { top, bottom, left, right, height, width };
     };
-    return { view: box("#studioView"), stage: box("#stage"), sheet: box(".studio-sheet"), save: box("#saveBtn") };
+    return { view: box("#studioView"), stage: box("#stage"), canvas: box(".stage-canvas"),
+      transport: box("#previewTransport"), sheet: box(".studio-sheet"), save: box("#saveBtn") };
   });
 }
 
@@ -65,7 +66,9 @@ test("after photos, preview and sheet share one phone screen", async ({ page }) 
   expect(box.view.bottom).toBeLessThanOrEqual(844 + 1);
   expect(box.save.top).toBeGreaterThanOrEqual(0);
   expect(box.save.height).toBeGreaterThanOrEqual(56);
-  expect(box.stage.bottom).toBeLessThanOrEqual(box.sheet.top);
+  expect(box.canvas.width).toBeGreaterThanOrEqual(370);
+  expect(box.canvas.bottom).toBeGreaterThan(box.sheet.top);
+  expect(box.transport.bottom).toBeLessThanOrEqual(box.sheet.top + 0.5);
   expect(box.sheet.bottom).toBeLessThanOrEqual(844 + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
@@ -124,7 +127,7 @@ test("tabs switch panels by click and by arrow, Home and End keys", async ({ pag
   await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
 });
 
-test("the handle collapses and reopens the sheet by click and keyboard, growing the preview", async ({ page }) => {
+test("the handle collapses and reopens the sheet by click and keyboard without resizing or shifting the movie", async ({ page }) => {
   await openEditor(page);
   // Portrait is the default; fold in landscape first, then in portrait.
   await page.locator('label:has(input[name="aspect"][value="landscape"])').click();
@@ -146,7 +149,8 @@ test("the handle collapses and reopens the sheet by click and keyboard, growing 
   await expect(page.locator("#studioSheetBody")).toHaveAttribute("inert", "");
   await expect(page.getByRole("tab", { name: t("ja", "studioTabPhotos") })).toBeHidden();
   await expect.poll(async () => (await rects(page)).sheet.height).toBeLessThan(open.sheet.height / 2);
-  // Portrait is height-limited, so a shorter sheet makes it larger.
+  expect((await rects(page)).canvas).toEqual(open.canvas);
+  // Switching aspect is the only operation here that should change the movie's bounds.
   await page.locator("#sheetHandle").click();
   await page.locator('label:has(input[name="aspect"][value="portrait"])').click();
   await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "portrait");
@@ -156,8 +160,9 @@ test("the handle collapses and reopens the sheet by click and keyboard, growing 
   await handle.focus();
   await page.keyboard.press("Enter");
   await expect(handle).toHaveAttribute("aria-expanded", "false");
-  await expect.poll(async () => (await rects(page)).stage.height).toBeGreaterThan(portraitOpen.stage.height + 100);
+  await expect.poll(async () => (await rects(page)).sheet.height).toBeLessThan(portraitOpen.sheet.height / 2);
   const closed = await rects(page);
+  expect(closed.canvas).toEqual(portraitOpen.canvas);
   expect(closed.view.bottom).toBeLessThanOrEqual(844 + 1);
   expect(closed.stage.bottom).toBeLessThanOrEqual(closed.sheet.top);
 
@@ -165,6 +170,8 @@ test("the handle collapses and reopens the sheet by click and keyboard, growing 
   await expect(handle).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#studioSheetBody")).not.toHaveAttribute("inert", "");
   await expect(page.getByRole("tab", { name: t("ja", "studioTabPhotos") })).toBeVisible();
+  await expect.poll(async () => (await rects(page)).sheet.height).toBeCloseTo(open.sheet.height, 0);
+  expect((await rects(page)).canvas).toEqual(portraitOpen.canvas);
 });
 
 test("dragging the handle down closes and dragging up opens; short drags do nothing", async ({ page }) => {
@@ -367,6 +374,7 @@ test("on a notched phone the player and sheet keep clear of the safe-area insets
         view: box("#studioView"),
         save: box("#saveBtn"),
         stage: box("#stage"),
+        transport: box("#previewTransport"),
         sheet: box(".studio-sheet"),
         handle: box("#sheetHandle"),
         panels: box(".sheet-panels"),
@@ -379,7 +387,7 @@ test("on a notched phone the player and sheet keep clear of the safe-area insets
   expect(open.save.top).toBeGreaterThanOrEqual(open.view.top + inset.top);
   expect(open.stage.left).toBeGreaterThanOrEqual(open.view.left + inset.left - 0.5);
   expect(open.stage.right).toBeLessThanOrEqual(open.view.right - inset.right + 0.5);
-  expect(open.stage.bottom).toBeLessThanOrEqual(open.sheet.top);
+  expect(open.transport.bottom).toBeLessThanOrEqual(open.sheet.top + 0.5);
   expect(open.tabs[0]!.left).toBeGreaterThanOrEqual(open.view.left + inset.left - 0.5);
   expect(open.tabs.at(-1)!.right).toBeLessThanOrEqual(open.view.right - inset.right + 0.5);
   // The panels' own bottom padding stays above the home indicator band.
@@ -400,4 +408,5 @@ test("on a notched phone the player and sheet keep clear of the safe-area insets
   const closed = await measure();
   expect(closed.sheet.bottom).toBeCloseTo(closed.view.bottom, 0);
   expect(closed.handle.height).toBeGreaterThanOrEqual(48);
+  expect(closed.stage).toEqual(open.stage);
 });

@@ -1,3 +1,4 @@
+import { LegalContents } from "@/components/LegalContents.tsx";
 import { LegalHeroLogo } from "@/components/LegalHeroLogo.tsx";
 import { SiteFooter } from "@/components/SiteFooter.tsx";
 import { pathForApp, t, type Locale } from "../i18n.ts";
@@ -52,6 +53,7 @@ export default function TermsArticle({ locale }: { locale: Locale }) {
         <header className="hero">
           <LegalHeroLogo />
           <h1 id="termsTitle">{t("ja", "termsTitle")}</h1>
+          <LegalContents sections={copy.sections} />
         </header>
         <article className="privacy" id="termsOfUse">
           <p className="privacy-dates">
@@ -65,8 +67,8 @@ export default function TermsArticle({ locale }: { locale: Locale }) {
             {copy.effectiveValue}
           </p>
           <p>{copy.preamble}</p>
-          {copy.sections.map((section) => (
-            <section key={section.heading}>
+          {copy.sections.map((section, index) => (
+            <section key={section.heading} id={`article-${index + 1}`} tabIndex={-1}>
               <h2>{section.heading}</h2>
               {section.blocks.map((block, index) => (
                 <BlockView key={`${section.heading}-${index}`} block={block} />
