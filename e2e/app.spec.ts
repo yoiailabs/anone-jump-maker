@@ -92,7 +92,7 @@ test("on a small phone the primary actions open the picker without scrolling", a
   await expect(page.locator("#saveBtn")).toBeEnabled();
 });
 
-test("the recommended size follows orientation and a manual choice survives switching during preview", async ({ page }) => {
+test("switching orientation resets manual character sizes without interrupting preview", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/make");
   await waitForAppReady(page);
@@ -100,7 +100,7 @@ test("the recommended size follows orientation and a manual choice survives swit
   const stage = page.locator("#stage");
   const toggle = page.locator("#previewToggle");
   const character = page.locator('input[name="character"]:checked');
-  await expect(character).toHaveValue("standard");
+  await expect(character).toHaveValue("1.4");
   await toggle.click();
   await expect(stage).toHaveAttribute("aria-pressed", "true");
   await showPreviewChrome(page);
@@ -113,9 +113,15 @@ test("the recommended size follows orientation and a manual choice survives swit
   await toggle.click();
   await expect(stage).toHaveAttribute("aria-pressed", "true", { timeout: 5_000 });
   await chooseOption(page, "aspect", "portrait");
+  await expect(character).toHaveValue("1.4");
+  await chooseOption(page, "character", "standard");
+  await chooseOption(page, "aspect", "portrait");
   await expect(character).toHaveValue("standard");
-  await chooseOption(page, "character", "1.4");
   await chooseOption(page, "aspect", "landscape");
+  await expect(character).toHaveValue("1.2");
+  await chooseOption(page, "character", "standard");
+  await expect(character).toHaveValue("standard");
+  await chooseOption(page, "aspect", "portrait");
   await expect(character).toHaveValue("1.4");
   await expect(stage).toHaveAttribute("aria-pressed", "true");
 });
@@ -809,13 +815,11 @@ for (const locale of ["ja", "en"] as const) {
     await expect(page.locator('input[name="filter"][value="none"]')).toBeChecked();
     await expect(page.locator('input[name="color_filter"][value="none"]')).toBeChecked();
     const canvas = page.locator("canvas.stage-canvas");
-    // Sample photo detail through the fixture's static green bar. Its moving
-    // horizontal band lies outside this rectangle: pausing the media clock does
-    // not guarantee the decoder's last frame was already copied to the canvas.
-    // Whole-canvas PNG equality can therefore fail on a later filter repaint.
+    // Sample only the photo above the 1.4x portrait plate. Avoiding the fixture's
+    // moving band keeps comparisons stable if a frame arrives after pausing.
     const photoPixels = () => canvas.evaluate((el: HTMLCanvasElement) => Array.from(
       el.getContext("2d")!.getImageData(
-        Math.floor(el.width * 0.65), Math.floor(el.height * 0.25), Math.floor(el.width * 0.07), 1,
+        Math.floor(el.width * 0.65), Math.floor(el.height * 0.05), Math.floor(el.width * 0.07), 1,
       ).data,
     ));
     // The initial WebKit canvas can still be black. Wait for photo detail.
@@ -823,11 +827,9 @@ for (const locale of ["ja", "en"] as const) {
     await expect(page.locator("#stage")).toHaveAttribute("aria-pressed", "true");
     const expectPhotoDrawn = async () => {
       await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
-        // This rectangle is inside the fixture video's solid green bar. Only
-        // the striped photo underneath can add horizontal contrast here, even
-        // with the character keyer's partial alpha.
+        // Above the plate, only the striped photo can add horizontal contrast.
         const { data } = el.getContext("2d")!.getImageData(
-          Math.floor(el.width * 0.65), Math.floor(el.height * 0.25), Math.floor(el.width * 0.07), 1,
+          Math.floor(el.width * 0.65), Math.floor(el.height * 0.05), Math.floor(el.width * 0.07), 1,
         );
         let min = 255;
         let max = 0;

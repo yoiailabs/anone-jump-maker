@@ -4,10 +4,12 @@ name = "anone"
 main = "worker/index.ts"
 compatibility_date = "2026-09-16"
 workers_dev = true
-preview_urls = true
+# PR の自動コメントにはプレビュー専用ドメインだけを表示する。
+preview_urls = false
 
 routes = [
-  { pattern = "anone.yoiailabs.com", custom_domain = true }
+  { pattern = "anone.yoiailabs.com", custom_domain = true },
+  { pattern = "anone-preview.yoiailabs.com", custom_domain = true, enabled = false, previews_enabled = true }
 ]
 
 # `wrangler preview` に必須。静的アセットはブランチごとの dist を [assets] から配信する。

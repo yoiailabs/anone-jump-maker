@@ -264,7 +264,7 @@ test("back navigation restores landscape, zoom and ungraded color and reveals th
   const character = page.locator('input[name="character"]:checked');
   await expect(character).toHaveValue("1.2");
   await chooseOption(page, "aspect", "portrait");
-  await expect(character).toHaveValue("standard");
+  await expect(character).toHaveValue("1.4");
 });
 
 test("starting over clears the manual character size even on a revisited history entry", async ({ page }) => {
@@ -272,7 +272,7 @@ test("starting over clears the manual character size even on a revisited history
   await waitForAppReady(page);
   await page.locator("#toStudio").click();
   await openEditor(page);
-  await chooseOption(page, "character", "1.4");
+  await chooseOption(page, "character", "standard");
   await page.goBack();
   await expect(page.locator("#makerView")).toBeVisible();
   await page.goForward();
@@ -282,28 +282,31 @@ test("starting over clears the manual character size even on a revisited history
   await waitForAppReady(page);
   await openEditor(page);
   const character = page.locator('input[name="character"]:checked');
-  await expect(character).toHaveValue("standard");
+  await expect(character).toHaveValue("1.4");
   await chooseOption(page, "aspect", "landscape");
   await expect(character).toHaveValue("1.2");
 });
 
-for (const [aspect, size, other] of [["portrait", "standard", "landscape"], ["landscape", "1.2", "portrait"]] as const) {
-  test(`back navigation restores an explicit character size of ${size} even when recommended`, async ({ page }) => {
+for (const [aspect, other, nextSize] of [["portrait", "landscape", "1.2"], ["landscape", "portrait", "1.4"]] as const) {
+  test(`back navigation restores a manual size only until switching from ${aspect}`, async ({ page }) => {
     await page.goto("/make");
     await waitForAppReady(page);
     await openEditor(page);
     await chooseOption(page, "aspect", aspect);
-    // Choose standard again after a change, or tap the already checked landscape size.
-    if (size === "standard") await chooseOption(page, "character", "1.4");
-    await chooseOption(page, "character", size);
+    await chooseOption(page, "character", "standard");
     await page.goto("/privacy");
     await page.goBack();
     await waitForAppReady(page);
     if ((await page.locator("#studioView").getAttribute("data-phase")) === "pick") await openEditor(page);
     const character = page.locator('input[name="character"]:checked');
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", aspect);
-    await expect(character).toHaveValue(size);
+    await expect(character).toHaveValue("standard");
     await chooseOption(page, "aspect", other);
-    await expect(character).toHaveValue(size);
+    await expect(character).toHaveValue(nextSize);
+    await page.goto("/privacy");
+    await page.goBack();
+    await waitForAppReady(page);
+    await expect(page.locator("#stage")).toHaveAttribute("data-aspect", other);
+    await expect(character).toHaveValue(nextSize);
   });
 }

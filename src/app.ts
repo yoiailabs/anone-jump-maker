@@ -29,11 +29,11 @@ import {
 } from "./export.ts";
 import {
   DEFAULT_ASPECT,
-  DEFAULT_CHARACTER_SIZE,
   DEFAULT_IMAGE_FILTER,
   DEFAULT_LIGHTING,
   DEFAULT_SWAP_STYLE,
   JUMP_RISE_FRAMES,
+  RECOMMENDED_CHARACTER_SIZE,
   isAspectMode,
   isCharacterSize,
   isImageFilter,
@@ -212,11 +212,13 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   let mode: AspectMode = aspectValue && isAspectMode(aspectValue) ? aspectValue : DEFAULT_ASPECT;
   let swapStyle: SwapStyle = swapValue && isSwapStyle(swapValue) ? swapValue : DEFAULT_SWAP_STYLE;
   let imageFilter: ImageFilter = filterValue && isImageFilter(filterValue) ? filterValue : DEFAULT_IMAGE_FILTER;
-  // 復元された radio だけでは推奨値と手動選択を区別できない。手動の値だけを履歴のこの項目に残す。
-  const recommendedCharacterSize = (): CharacterSize => mode === "landscape" ? "1.2" : DEFAULT_CHARACTER_SIZE;
   const savedSize: unknown = history.state?.manualCharacterSize;
-  let manualCharacterSize = typeof savedSize === "string" && isCharacterSize(savedSize) ? savedSize : null;
-  let characterSize = manualCharacterSize ?? recommendedCharacterSize();
+  let characterSize = typeof savedSize === "string" && isCharacterSize(savedSize) ? savedSize : RECOMMENDED_CHARACTER_SIZE[mode];
+  const clearManualSize = () => {
+    if (history.state?.manualCharacterSize) {
+      history.replaceState({ ...history.state, manualCharacterSize: null }, "");
+    }
+  };
   const stageScale = () => previewResolutionScale(mode, stage.clientWidth, window.devicePixelRatio);
   const video = createTemplateVideo(mode);
   stage.dataset.aspect = mode;
@@ -899,9 +901,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     if (view === "studio") {
       if (enteringStudio) {
         // トップで編集を破棄した後、進む・戻るで同じ履歴項目に入り直しても新規扱い。
-        if (!firstPaint && history.state?.manualCharacterSize) {
-          history.replaceState({ ...history.state, manualCharacterSize: null }, "");
-        }
+        if (!firstPaint) clearManualSize();
         const entry = studioEntered ? "reopen" : "initial";
         studioEntered = true;
         studioTrace.beginPreviewOpen({
@@ -961,12 +961,10 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     }
     mode = next;
     stage.dataset.aspect = mode;
-    // 横は公開テンプレートの比率（約1.23倍）に近い既存の1.2倍を採用。
-    // 縦は標準で左右が収まる。一度サイズを選んだら向きを変えても維持する。
-    if (!manualCharacterSize) {
-      characterSize = recommendedCharacterSize();
-      syncCharacterRadios(characterSize);
-    }
+    // 手動の倍率は動画の向きを変えるまで。履歴からも前の倍率を復元しない。
+    clearManualSize();
+    characterSize = RECOMMENDED_CHARACTER_SIZE[mode];
+    syncCharacterRadios(characterSize);
     compositor?.setAspect(mode);
     if (!recording) compositor?.setResolutionScale(stageScale());
     syncAspectRadios(mode);
@@ -1052,8 +1050,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     applyFilter(DEFAULT_IMAGE_FILTER);
     applyColor(DEFAULT_COLOR_FILTER);
     applyLighting(DEFAULT_LIGHTING === "on");
-    manualCharacterSize = null;
-    applyCharacterSize(DEFAULT_CHARACTER_SIZE);
+    applyCharacterSize(RECOMMENDED_CHARACTER_SIZE[DEFAULT_ASPECT]);
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA && video.currentTime > 0) scrubTo(0);
     openingPose = "pending";
     paint();
@@ -1164,15 +1161,11 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   }
 
   for (const input of characterInputs) {
-    const selectSize = () => {
-      if (recording || !input.checked || !isCharacterSize(input.value) || manualCharacterSize === input.value) return;
-      manualCharacterSize = input.value;
+    input.addEventListener("change", () => {
+      if (recording || !input.checked || !isCharacterSize(input.value)) return;
       applyCharacterSize(input.value);
-      history.replaceState({ ...history.state, manualCharacterSize }, "");
-    };
-    // チェック済みの推奨値を選んだときは change が発火しない。
-    input.addEventListener("click", selectSize);
-    input.addEventListener("change", selectSize);
+      history.replaceState({ ...history.state, manualCharacterSize: input.value }, "");
+    });
   }
 
   const rejectPhotos = (reason: string) => {

@@ -137,14 +137,19 @@ export function isImageFilter(value: string): value is ImageFilter {
 }
 
 /**
- * 線画キャラの大きさ。向き・切替・フィルターと独立。
+ * 線画キャラの大きさ。切替・フィルターと独立。
  * キー済み 16:9 プレートの倍率。標準は各向きの基準配置（縦は新テンプレのステッカー、横はフレーム等倍）。
  */
 export type CharacterSize = "standard" | "1.2" | "1.4";
 
 export const CHARACTER_SIZES = ["standard", "1.2", "1.4"] as const;
 
+/** 描画時に倍率の指定がない場合は等倍。編集画面は動画の向きに応じて倍率を指定する。 */
 export const DEFAULT_CHARACTER_SIZE: CharacterSize = "standard";
+export const RECOMMENDED_CHARACTER_SIZE: Record<AspectMode, CharacterSize> = {
+  portrait: "1.4",
+  landscape: "1.2",
+};
 
 export const CHARACTER_SIZE_LABELS: Record<CharacterSize, string> = {
   standard: "標準",

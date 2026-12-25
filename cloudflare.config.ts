@@ -6,7 +6,7 @@ export default defineConfig({
 		compatibilityDate: "2026-09-16",
 		entrypoint: "worker/index.ts",
 		workersDev: true,
-		previewUrls: true,
+		previewUrls: false,
 		observability: {
 			enabled: true,
 			issues: {
@@ -60,6 +60,7 @@ export default defineConfig({
 		},
 		domains: [
 			"anone.yoiailabs.com",
+			{ hostname: "anone-preview.yoiailabs.com", production: false, previews: true },
 		],
 		env: {
 			ASSETS: bindings.assets(),
