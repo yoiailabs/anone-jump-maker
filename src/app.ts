@@ -245,7 +245,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
 
   const ensureCompositor = (): Promise<Compositor> => {
     compositorPromise ??= import("./compositor.ts")
-      .then(({ createCompositor }) => {
+      .then(async ({ createCompositor, prepareSongCreditFont }) => {
+        await prepareSongCreditFont();
         const created = createCompositor({
           locale,
           resolutionScale: stageScale(),

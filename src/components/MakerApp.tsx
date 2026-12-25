@@ -651,7 +651,13 @@ function OptionRow({ name, label, selected, options }: {
           <div className={`option-segments${name === "color_filter" ? " option-segments-pills" : ""}`}>
             {options.map((option) => (
               <label key={`${name}-${option.value}`}>
-                <input type="radio" name={name} value={option.value} defaultChecked={option.defaultChecked} />
+                <input
+                  type="radio"
+                  name={name}
+                  value={option.value}
+                  aria-label={option.label}
+                  defaultChecked={option.defaultChecked}
+                />
                 <span>{option.label}</span>
               </label>
             ))}

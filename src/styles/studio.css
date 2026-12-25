@@ -1031,8 +1031,12 @@ html:has(#studioLeave[open]) {
   #studioView .sheet-panel[data-panel="look"] .studio-option-row {
     --studio-option-pad: 0.4rem;
     display: grid;
-    grid-template-columns: clamp(3.5rem, 18cqw, 6rem) minmax(0, 1fr);
+    grid-template-columns: clamp(4.875rem, 18cqw, 6rem) minmax(0, 1fr);
     align-items: center;
+  }
+
+  #studioView .sheet-panel[data-panel="look"] .studio-option-row:lang(en) {
+    grid-template-columns: 6rem minmax(0, 1fr);
   }
 }
 

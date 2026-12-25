@@ -181,8 +181,8 @@ describe("song credit", () => {
     const credit = songCreditLayout(w, h, "portrait");
     const landscape = songCreditLayout(OUTPUTS.landscape.width, OUTPUTS.landscape.height, "landscape");
     expect(credit.fontSize).toBe(songCreditFontSize("portrait"));
-    expect(credit.fontSize).toBeGreaterThanOrEqual(12);
-    expect(credit.fontSize).toBeLessThanOrEqual(48);
+    expect(credit.fontSize).toBeGreaterThanOrEqual(33);
+    expect(credit.fontSize).toBeLessThanOrEqual(36);
     const portraitVisual = credit.fontSize * (STAGE_MAX_REM.portrait / w);
     const landscapeVisual = landscape.fontSize * (STAGE_MAX_REM.landscape / OUTPUTS.landscape.width);
     expect(portraitVisual).toBeCloseTo(landscapeVisual, 1);
@@ -199,7 +199,7 @@ describe("song credit", () => {
     const { width: w, height: h } = OUTPUTS.landscape;
     const credit = songCreditLayout(w, h, "landscape");
     expect(credit.fontSize).toBeGreaterThanOrEqual(48);
-    expect(credit.fontSize).toBeLessThanOrEqual(64);
+    expect(credit.fontSize).toBeLessThanOrEqual(51);
     expect(credit.x).toBe(w - credit.pad);
     expect(credit.y).toBe(h - credit.pad);
     expect(credit.pad).toBeGreaterThanOrEqual(8);

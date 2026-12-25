@@ -247,7 +247,7 @@ test("generation continues after Escape and closes on Escape when ready across r
     await disableFileSharing(page);
     const download = page.waitForEvent("download");
     await page.locator("#downloadExportBtn").click();
-    expect((await download).suggestedFilename()).toMatch(/^anone-jump-9x16-blur-strong-auto\.(mp4|webm)$/);
+    expect((await download).suggestedFilename()).toMatch(/^anone-jump-9x16-blur-weak-auto\.(mp4|webm)$/);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(dialog).not.toHaveAttribute("data-open");

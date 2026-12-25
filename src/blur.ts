@@ -33,9 +33,8 @@ export function releaseSoftwareBlurBuffers(owner: object): void {
  * 1パスの分散 V = (r(r+1)(2r+1)/3 + 2t(r+1)²) / (2r+1+2t)。
  * 戻り値 r+t によって整数半径の段差をなくし、全パスの分散を目標へ揃える。
  */
-export function softwareBlurRadius(px: number): number {
+export function softwareBlurRadius(px: number, down = softwareBlurDownscale(px)): number {
   if (px <= 0) return 0;
-  const down = softwareBlurDownscale(px);
   // 半分ずつの縮小（画素の平均）と、拡大の双線形補間の分散も差し引く。
   const resampleVariance = (1 / down ** 2 - 1) / 4;
   const variance = Math.max(0, px ** 2 - resampleVariance) * down ** 2 / softwareBlurPasses(px);

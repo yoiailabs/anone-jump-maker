@@ -96,6 +96,49 @@ describe("photo blur at preview / export resolutions", () => {
     }
   });
 
+  it("preserves the width of a weak jump edge when switching between preview and export", async () => {
+    const source = document.createElement("canvas");
+    source.width = 2560;
+    source.height = 1440;
+    const ctx = source.getContext("2d")!;
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, 2560, 1440);
+    ctx.fillStyle = "white";
+    ctx.fillRect(1280, 0, 1280, 1440);
+    const bitmap = await createImageBitmap(source);
+    const comp = createCompositor({ createKeyer: () => null });
+    const video = document.createElement("video");
+    const read = vi.spyOn(CanvasRenderingContext2D.prototype, "getImageData");
+    const photo = { id: "edge", name: "edge", bitmap, thumbUrl: "" };
+    const spread = (scale: number) => {
+      comp.setResolutionScale(scale);
+      comp.draw(video, [photo], { slots: [0] }, 7 / 30, "jump", "blur-weak");
+      const { width, height } = comp.canvas;
+      const row = comp.canvas.getContext("2d")!.getImageData(0, height / 2, width, 1).data;
+      return edgeWidth(Array.from(row.filter((_, i) => i % 4 === 0))) / Math.max(width, height);
+    };
+    try {
+      for (const mode of ["landscape", "portrait"] as const) {
+        comp.setAspect(mode);
+        read.mockClear();
+        const saved = spread(1);
+        for (const scale of [1 / 3, .5, 2 / 3]) {
+          const ratio = spread(scale) / saved;
+          expect(ratio, `${mode} at ${scale}`).toBeGreaterThanOrEqual(.85);
+          expect(ratio, `${mode} at ${scale}`).toBeLessThanOrEqual(1.15);
+        }
+        expect(spread(1)).toBeCloseTo(saved, 4);
+        // プレビューの切替では同じ小さい作業面を再利用し、保存時だけ高精細に戻す。
+        const plates = read.mock.calls.filter(([, , , h]) => h > 1);
+        expect(plates.map(([, , w, h]) => Math.max(w, h))).toEqual([1280, 640, 1280]);
+      }
+    } finally {
+      read.mockRestore();
+      comp.destroy();
+      bitmap.close();
+    }
+  });
+
   it("none never enters blur processing and restores identical photo pixels after a blur", async () => {
     const source = document.createElement("canvas");
     source.width = 64;

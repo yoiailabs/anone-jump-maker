@@ -12,7 +12,7 @@ import {
   UNSUPPORTED_EXPORT_MESSAGE,
 } from "./export.ts";
 import { createGpuKeyer } from "./keying-gpu.ts";
-import { keyImageData } from "./keying.ts";
+import { keyImageData, PAPER_LIGHT } from "./keying.ts";
 import { JUMP_DROP_FRAC, JUMP_DROP_FRAC_PORTRAIT, OUTPUTS, TEMPLATES } from "./layout.ts";
 import { pickOfflinePlan } from "./offline-encode.ts";
 import { loadPhotos, type LoadedPhoto } from "./photos.ts";
@@ -218,7 +218,7 @@ describe("createGpuKeyer", () => {
       out.width = 64;
       out.height = 36;
       const outCtx = out.getContext("2d")!;
-      for (const lighting of [false, true, false]) {
+      for (const lighting of [undefined, PAPER_LIGHT, { x: -1.5, y: .1 }, undefined]) {
         expect(keyer.keyVideoBand(plate, 64, 36, { x: 0, y: 0, w: 64, h: 36 }, 64, 36, lighting)).toBe(true);
         outCtx.clearRect(0, 0, 64, 36);
         outCtx.drawImage(keyer.canvas, 0, 0);

@@ -176,7 +176,7 @@ describe("messages", () => {
     expect(t("zh", "studioOptions")).toBe("选项");
     expect(t("ja", "studioOptionAspect")).toBe("向き");
     expect(t("ja", "studioOptionEffect")).toBe("動き");
-    expect(t("ja", "studioOptionFilter")).toBe("カラー");
+    expect(t("ja", "studioOptionFilter")).toBe("カラー調整");
     expect(t("ja", "studioOptionCharacter")).toBe("キャラサイズ");
     expect(t("en", "studioOptionAspect")).toBe("Aspect");
     expect(t("en", "studioOptionCharacter")).toBe("Character size");

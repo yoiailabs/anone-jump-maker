@@ -221,7 +221,7 @@ test("loads a photo then previews, mutes, and switches aspect in Chromium and We
   await zoomOption.click();
   await expect(page.locator('#studioView input[name="swap"][value="zoom"]')).toBeChecked();
 
-  await chooseOption(page, "filter", "blur-weak");
+  await chooseOption(page, "filter", "blur-strong");
 
   await chooseOption(page, "character", "1.2");
   await expect(page.locator('#studioView input[name="character"][value="1.2"]')).toBeChecked();
@@ -497,7 +497,7 @@ test("saves a short clip when an encoder plan exists, and explains when it does 
     const downloadPromise = page.waitForEvent("download", { timeout: 10_000 });
     await page.locator("#downloadExportBtn").click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/^anone-jump-9x16-blur-strong-auto\.(mp4|webm)$/);
+    expect(download.suggestedFilename()).toMatch(/^anone-jump-9x16-blur-weak-auto\.(mp4|webm)$/);
     await expectVideoDownload(download, 1080, 1920);
     await expect(page.locator("#exportStatus")).toHaveText("");
     await expect(page.locator("#saveFeedback")).toBeHidden();
@@ -590,7 +590,7 @@ test("download opens a file share sheet when the browser can share files", async
         }
       ).__fileShareCalls[0],
   );
-  expect(payload?.name).toMatch(/^anone-jump-9x16-blur-strong-auto\.(mp4|webm)$/);
+  expect(payload?.name).toMatch(/^anone-jump-9x16-blur-weak-auto\.(mp4|webm)$/);
   expect(payload?.type).toMatch(/^video\/(mp4|webm)$/);
   expect(payload?.size ?? 0).toBeGreaterThan(0);
   expect(payload?.text).toBe(SHARE_TEXT);
@@ -765,8 +765,26 @@ for (const locale of ["ja", "en"] as const) {
     await uploadPhoto(page, { name: "striped-photo.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") });
     await expect(page.locator("#saveBtn")).toBeEnabled();
     await expect(page.locator("#filterLabel")).toHaveText(locale === "ja" ? "ぼかし" : "Blur");
-    await expect(page.locator('#color_filterLabel')).toHaveText(locale === "ja" ? "カラー" : "Color");
-    await expect(page.locator('input[name="filter"][value="blur-strong"]')).toBeChecked();
+    // The canvas renderer must have the local credit face even with external fonts blocked.
+    expect(await page.evaluate(() => Array.from(document.fonts).some(face =>
+      face.family === "AnoneCredit" && face.status === "loaded",
+    ))).toBe(true);
+    await page.locator("#studioTab-look").click();
+    const colorLabel = locale === "ja" ? "カラー調整" : "Color adjustment";
+    const color = page.getByRole("radiogroup", { name: colorLabel, exact: true });
+    await expect(page.locator("#color_filterLabel")).toHaveText(colorLabel);
+    await expect(color.getByRole("radio")).toHaveCount(2);
+    await expect(color.getByRole("radio", { name: locale === "ja" ? "自動" : "Auto", exact: true })).toBeChecked();
+    await expect(color.getByRole("radio", { name: locale === "ja" ? "オフ" : "Off", exact: true })).not.toBeChecked();
+    if (locale === "ja") {
+      const lines = await page.locator("#color_filterLabel").evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      expect(lines).toBe(1);
+    }
+    await expect(page.locator('input[name="filter"][value="blur-weak"]')).toBeChecked();
     await expect(page.locator('input[name="color_filter"][value="auto"]')).toBeChecked();
     await expect(page.locator('input[name="light"][value="on"]')).toBeChecked();
     // Isolate each change from the recommended look and the cut pulse.

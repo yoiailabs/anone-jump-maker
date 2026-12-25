@@ -22,9 +22,9 @@ export const KEY_SAMPLE_COUNT = 7;
 // 黒を切り捨てず、無彩色の線だけを深い藍墨に近づける。
 export const INK_DENSITY = { black: 42, paper: 182, red: 31, green: 28, blue: 22 } as const;
 
-// 線画の座標（左上原点）に固定した反射と陰。キーと同時に付けて
-// 全面の中間レイヤーと Canvas グラデーションの丸めによるちらつきを避ける。
-export const PAPER_LIGHT = { x: 1.025, y: 1.136, pivot: 1.08, highlight: .03, shadow: .22 } as const;
+// テンプレの中心から影側へ向かう勾配。写真のない場合だけ既定の向きを使う。
+export type PaperShade = { x: number; y: number };
+export const PAPER_LIGHT = { x: 1.025, y: 1.136, highlight: .03, shadow: .22, reflection: 16 } as const;
 // 中央の紙はわずかに赤紫、黄の差し色は橙寄り。緑を抜いた後の値で判定する。
 export const PAPER_TONE = { fill: 7, rose: 9, gold: [17, -10, -20] } as const;
 
@@ -144,7 +144,7 @@ export function sampleKeyColor(
 }
 
 /** In-place RGBA key. Returns the sampled key color. */
-export function keyImageData(image: ImageData, params = KEY_PARAMS, lighting = false): [number, number, number] {
+export function keyImageData(image: ImageData, params = KEY_PARAMS, lighting?: PaperShade): [number, number, number] {
   const { data, width, height } = image;
   const key = sampleKeyColor(data, width, height);
   const [kr, kg, kb] = key;
@@ -180,11 +180,14 @@ export function keyImageData(image: ImageData, params = KEY_PARAMS, lighting = f
       const pixel = i / 4;
       const x = (pixel % width + .5) / width;
       const y = (Math.floor(pixel / width) + .5) / height;
-      const d = x * PAPER_LIGHT.x + y * PAPER_LIGHT.y - PAPER_LIGHT.pivot;
-      const t = d > 0 ? PAPER_LIGHT.shadow * clamp01(d / .62) : PAPER_LIGHT.highlight * clamp01(-d / .38);
-      rr += ((d > 0 ? 25 : 255) - rr) * t;
-      gg += ((d > 0 ? 12 : 221) - gg) * t;
-      bb += ((d > 0 ? 40 : 236) - bb) * t;
+      const d = (x - .5) * lighting.x + (y - .5) * lighting.y;
+      const lit = clamp01(-d / .38);
+      const t = d > 0 ? PAPER_LIGHT.shadow * clamp01(d / .62) : PAPER_LIGHT.highlight * lit;
+      // 光源側の紙だけを持ち上げる。インクは輪郭に入る光以外では白くしない。
+      const bounce = PAPER_LIGHT.reflection * lit * clamp01((gg - 96) / 96);
+      rr += ((d > 0 ? 25 : 255) - rr) * t + bounce;
+      gg += ((d > 0 ? 12 : 221) - gg) * t + bounce;
+      bb += ((d > 0 ? 40 : 236) - bb) * t + bounce;
     }
     data[i] = rr;
     data[i + 1] = gg;

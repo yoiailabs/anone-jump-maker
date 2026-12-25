@@ -5,6 +5,7 @@ import {
   KEY_GREEN_KILL,
   KEY_PARAMS,
   KEY_SAMPLE_COUNT,
+  PAPER_LIGHT,
   colorDistance,
   despill,
   keyAlpha,
@@ -107,7 +108,7 @@ describe("keyImageData", () => {
     // Typical source samples, below centre where the directional light falls off.
     const start = (width * 25 + 31) * 4;
     data.set([41, 42, 43, 255, 175, 179, 185, 255, 192, 167, 97, 255], start);
-    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, true);
+    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, PAPER_LIGHT);
     const [ink, , , , r, g, b, , gold, amber, blue] = data.subarray(start);
     expect(ink).toBeGreaterThan(15);
     expect(ink).toBeLessThan(30);
@@ -119,6 +120,19 @@ describe("keyImageData", () => {
     expect(blue!).toBeLessThan(85);
   });
 
+  it("brightens the paper facing the light without turning its ink grey", () => {
+    const width = 64, height = 36;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([30, 196, 45, 255], i);
+    const left = (width * 18 + 16) * 4;
+    const right = (width * 18 + 47) * 4;
+    for (const pos of [left, right]) data.set([181, 181, 181, 255, 42, 42, 42, 255], pos);
+    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, { x: -1.6, y: 0 });
+    expect(data[right + 1]).toBeGreaterThan(201);
+    expect(data[left + 1]).toBeLessThan(177);
+    expect(data[right + 5]).toBeLessThan(33);
+  });
+
   it("shades the paper from the top left without changing keyed coverage", () => {
     const width = 64, height = 36;
     const data = new Uint8ClampedArray(width * height * 4);
@@ -128,7 +142,7 @@ describe("keyImageData", () => {
     for (const i of [top, lower]) data.set([190, 190, 190, 255], i);
     const plain = { width, height, data: data.slice() } as ImageData;
     keyImageData(plain);
-    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, true);
+    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, PAPER_LIGHT);
     expect(data[top]).toBeGreaterThan(plain.data[top]!);
     expect(data[lower]).toBeLessThan(plain.data[lower]! - 20);
     expect(data[lower + 2]).toBeGreaterThan(data[lower + 1]!);

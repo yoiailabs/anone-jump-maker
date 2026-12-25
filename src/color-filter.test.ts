@@ -33,6 +33,10 @@ it("has short, distinct labels in every locale", () => {
   }
   expect(colorFilterLabel("auto", "ja")).toBe("自動");
   expect(colorFilterLabel("auto", "en")).toBe("Auto");
+  expect(colorFilterLabel("none", "ja")).toBe("オフ");
+  expect(colorFilterLabel("none", "en")).toBe("Off");
+  expect(colorFilterLabel("none", "ko")).toBe("끄기");
+  expect(colorFilterLabel("none", "zh")).toBe("关");
 });
 
 describe("photo-adaptive grade", () => {
@@ -80,10 +84,23 @@ describe("photo-adaptive grade", () => {
     expect(ramp[255]![0]!).toBeLessThan(250);
   });
 
+  it("opens up midtones while protecting the black and white points", () => {
+    const ramp = sample([0, 32, 64, 96, 128, 160, 192, 208, 255].map(y => pixel(y)));
+    expect(ramp[0]![0]).toBeLessThan(6);
+    expect(ramp[2]![0]).toBeGreaterThanOrEqual(50);
+    expect(ramp[3]![0]).toBeGreaterThanOrEqual(87);
+    expect(ramp[5]![0]).toBeGreaterThanOrEqual(149);
+    expect(ramp[7]![0]).toBeLessThan(215);
+    expect(ramp[8]![0]).toBeLessThan(245);
+  });
+
   it("anchors midtones and limits blue sky dominance without flattening an accent", () => {
     const scene = sample([pixel(46), pixel(110), pixel(208), pixel(77, 139, 211), pixel(247, 153, 30)]);
-    expect(scene[0]![1]).toBeLessThan(32);
-    expect(scene[1]![1]).toBeLessThan(97);
+    // Keep separation, but leave faces and scenery brighter than the old toe.
+    expect(scene[0]![1]).toBeGreaterThanOrEqual(32);
+    expect(scene[0]![1]).toBeLessThan(40);
+    expect(scene[1]![1]).toBeGreaterThanOrEqual(98);
+    expect(scene[1]![1]).toBeLessThan(110);
     expect(scene[2]![1]).toBeGreaterThan(182);
     expect(scene[3]![2]! - scene[3]![0]!).toBeLessThan(85);
     expect(scene[4]![0]! - scene[4]![2]!).toBeGreaterThan(110);

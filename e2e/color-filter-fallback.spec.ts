@@ -63,7 +63,7 @@ for (const invalid of [...retiredColorFilters, "future-filter"]) {
     });
     await page.locator("#previewToggle").click();
     await expect(page.locator("#app")).toHaveAttribute("data-preview-params", /"color_filter":"none"/);
-    await expect(page.locator("#app")).toHaveAttribute("data-preview-params", /"filter":"blur-strong"/);
+    await expect(page.locator("#app")).toHaveAttribute("data-preview-params", /"filter":"blur-weak"/);
     expect(errors).toEqual([]);
   });
 }

@@ -10,15 +10,15 @@ import {
   type GpuKeyer,
   type KeyingBackend,
 } from "./keying-gpu.ts";
+import creditFontUrl from "./credit.woff2?inline";
 import { createLightPass } from "./lighting.ts";
-import { keyImageData } from "./keying.ts";
+import { keyImageData, PAPER_LIGHT, type PaperShade } from "./keying.ts";
 import {
   characterDest,
   characterOutlinePx,
   portraitCutY,
   characterScale,
   characterShiftY,
-  coverDest,
   DEFAULT_ASPECT,
   DEFAULT_CHARACTER_SIZE,
   filterBlurPx,
@@ -27,8 +27,7 @@ import {
   mainPanelRect,
   OUTPUTS,
   outputSize,
-  plateCoverScale,
-  plateRestShiftFrac,
+  plateDest,
   STAGE_MAX_REM,
   swapFx,
   templateBandRect,
@@ -44,7 +43,7 @@ import type { LoadedPhoto } from "./photos.ts";
 import { DEFAULT_LOCALE, songCreditLine, type Locale } from "./i18n.ts";
 import { photoForSlot, slotForTime, slotsForStyle, type SlotTimeline } from "./timeline.ts";
 
-export { BLUR_SOURCE, OUTPUT, OUTPUTS, STAGE_MAX_REM, type AspectMode } from "./layout.ts";
+export { BLUR_SOURCE, OUTPUT, OUTPUTS, plateDest, STAGE_MAX_REM, type AspectMode } from "./layout.ts";
 
 /** 全面 FX（横ブラー・RGB ずれ）はキャラも含めた合成後の本編に掛ける。写真だけではない。 */
 export const FRAME_FX_TARGET = "composited-main" as const;
@@ -245,10 +244,15 @@ export function createCompositor(options?: {
     const fx = lighting ? motion : { ...motion, flashAdd: 0, flashScreen: 0, flashGlobal: 0 };
     const plate = photoForSlot(photos, fx.plateSlot);
     const soft = swapStyle === "jump" && imageFilter !== "none";
-    const bitmap = colorPhotos.get(plate?.bitmap, colorFilter, soft ? { mode, blur: imageFilter } : undefined);
+    const bitmap = colorPhotos.get(plate?.bitmap, colorFilter, soft ? {
+      mode, blur: imageFilter, compact: imageFilter === "blur-weak" && resolutionScale <= 2 / 3,
+    } : undefined);
     const coloredPlate = bitmap === plate?.bitmap ? plate : plate && bitmap ? { ...plate, bitmap } : undefined;
     const characterSource = resolveCharacterSource(video, character);
 
+    const source = lighting && plate
+      ? (light ??= createLightPass()).sourceFor(plate.bitmap, mode, swapStyle)
+      : undefined;
     const pose = composeMain(
       main,
       mainCtx,
@@ -261,13 +265,10 @@ export function createCompositor(options?: {
       mode,
       soft ? "none" : imageFilter,
       characterSize,
-      lighting,
+      lighting ? source?.shade ?? PAPER_LIGHT : undefined,
     );
     // 光は写真と線画の上、曲名クレジットの下。再生・保存で同じ順序。
-    if (lighting && plate) {
-      light ??= createLightPass();
-      light.draw(mainCtx, pose && { mask: halo, rect: pose });
-    }
+    if (source && light) light.draw(mainCtx, source, fx, pose && { mask: haloCtx, rect: pose });
     if (composeDetailActive()) {
       traceCompose("compose.output", () => {
         paintFrame(ctx, main, w, h);
@@ -378,7 +379,7 @@ function composeMain(
   mode: AspectMode,
   imageFilter: ImageFilter,
   characterSize: CharacterSize,
-  lighting: boolean,
+  lighting: PaperShade | undefined,
 ): Rect | undefined {
   ensureCanvasSize(main, Math.max(1, Math.round(panel.w)), Math.max(1, Math.round(panel.h)));
   const mw = main.width;
@@ -430,22 +431,6 @@ function resetCtx(ctx: CanvasRenderingContext2D): void {
   ctx.filter = "none";
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
-}
-
-/** 写真の cover 矩形。`fx.scale` は基準 cover に対する倍率、`fx.dy` はパネル高さ比の縦ずれ。 */
-export function plateDest(
-  photoW: number,
-  photoH: number,
-  panelW: number,
-  panelH: number,
-  fx: Pick<SwapFx, "scale" | "dy">,
-  style: SwapStyle,
-): { x: number; y: number; w: number; h: number } {
-  return coverDest(photoW, photoH, panelW, panelH, {
-    scale: plateCoverScale(style) * fx.scale,
-    // Scale around the panel centre, not the slightly raised photo centre.
-    offsetY: (plateRestShiftFrac(style) * fx.scale + fx.dy) * panelH,
-  });
 }
 
 /**
@@ -507,7 +492,7 @@ function drawCharacter(
   mh: number,
   mode: AspectMode,
   characterSize: CharacterSize,
-  lighting: boolean,
+  lighting: PaperShade | undefined,
 ): Rect {
   const fallback = outputSize(mode);
   const vw = character.width || fallback.width;
@@ -528,7 +513,7 @@ function keyCharacterBand(
   band: { x: number; y: number; w: number; h: number },
   mw: number,
   mh: number,
-  lighting: boolean,
+  lighting: PaperShade | undefined,
 ): CanvasImageSource {
   const gpu = surfaces.gpuKeyer;
   if (gpu?.isLost()) {
@@ -562,20 +547,25 @@ function paintCharacterOverlay(
   keyH: number,
   mw: number,
   mode: AspectMode,
-  lighting: boolean,
+  lighting: PaperShade | undefined,
 ): void {
   ensureCanvasSize(halo, keyW, keyH);
   haloCtx.clearRect(0, 0, keyW, keyH);
   haloCtx.globalCompositeOperation = "source-over";
   haloCtx.drawImage(keyedSource, 0, 0);
+  resetCtx(mainCtx);
+  if (lighting) {
+    // このマスクの内側だけに後段で光を載せる。輪郭の外に白を足さない。
+    mainCtx.drawImage(keyedSource, dest.x, dest.y, dest.w, dest.h);
+    return;
+  }
   haloCtx.globalCompositeOperation = "source-in";
   haloCtx.fillStyle = "#ffffff";
   haloCtx.fillRect(0, 0, keyW, keyH);
   haloCtx.globalCompositeOperation = "source-over";
 
-  // 光ありなら白いシール縁ではなく上側の細い反射だけ。残りは背景の明るさで決める。
-  const o = lighting ? mw / 600 : characterOutlinePx(mw);
-  const ring: ReadonlyArray<readonly [number, number]> = lighting ? [[-o, -o], [0, -o]] : [
+  const o = characterOutlinePx(mw);
+  const ring: ReadonlyArray<readonly [number, number]> = [
     [-o, 0],
     [o, 0],
     [0, -o],
@@ -587,18 +577,15 @@ function paintCharacterOverlay(
   ];
   // 縦だけ: 素材の固定カットより下には白縁を描かない。横の縁と、カットより上のパーツの縁は残す。
   const clipBottom = mode === "portrait" ? portraitCutY(dest) : null;
-  resetCtx(mainCtx);
   if (clipBottom != null) {
     mainCtx.save();
     mainCtx.beginPath();
     mainCtx.rect(-o * 4, -o * 4, mw + o * 8, clipBottom + o * 4);
     mainCtx.clip();
   }
-  if (lighting) mainCtx.globalAlpha = .42;
   for (const [ox, oy] of ring) {
     mainCtx.drawImage(halo, dest.x + ox, dest.y + oy, dest.w, dest.h);
   }
-  mainCtx.globalAlpha = 1;
   if (clipBottom != null) mainCtx.restore();
   mainCtx.drawImage(keyedSource, dest.x, dest.y, dest.w, dest.h);
 }
@@ -743,7 +730,7 @@ function applyPhotoFilter(
 export const SONG_CREDIT = songCreditLine();
 
 /** 横短辺×この比。縦はプレビュー CSS スケールで横と同じ見た目になるよう小さくする。 */
-export const SONG_CREDIT_FONT_FRAC = 0.055;
+export const SONG_CREDIT_FONT_FRAC = 0.046;
 
 /** 横プレビュー（26rem / 1920）でのクレジットの画面上サイズに、縦を合わせる。 */
 export function songCreditFontSize(mode: AspectMode, resolutionScale = 1): number {
@@ -792,8 +779,18 @@ export function songCreditLayout(
   };
 }
 
-const SONG_CREDIT_FONT =
-  '"Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif';
+// Klee One SemiBold。曲名に必要な字形だけを合成コードに同梱する。
+// デコードを最初の描画前に終え、書き出しの途中で書体が切り替わらないようにする。
+const SONG_CREDIT_FONT = 'AnoneCredit, "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif';
+
+export async function prepareSongCreditFont(): Promise<void> {
+  try {
+    const face = new FontFace("AnoneCredit", `url("${creditFontUrl}") format("woff2")`, { weight: "600" });
+    document.fonts.add(await face.load());
+  } catch {
+    // フォントの読み込みを制限する環境でも、OS 書体でクレジットを必ず描く。
+  }
+}
 
 function paintSongCredit(
   ctx: CanvasRenderingContext2D,
@@ -811,17 +808,17 @@ function paintSongCredit(
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
   const maxWidth = Math.max(1, w - pad * 2);
-  ctx.font = `500 ${fontSize}px ${SONG_CREDIT_FONT}`;
+  ctx.font = `600 ${fontSize}px ${SONG_CREDIT_FONT}`;
   while (fontSize > 10 && ctx.measureText(credit).width > maxWidth) {
     fontSize -= 1;
-    ctx.font = `500 ${fontSize}px ${SONG_CREDIT_FONT}`;
+    ctx.font = `600 ${fontSize}px ${SONG_CREDIT_FONT}`;
   }
   ctx.textAlign = textAlign;
   ctx.textBaseline = textBaseline;
-  ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
-  ctx.shadowBlur = Math.max(3, Math.round(fontSize * 0.32));
+  ctx.shadowColor = "rgba(12, 10, 27, 0.82)";
+  ctx.shadowBlur = Math.max(3, Math.round(fontSize * 0.19));
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = Math.max(1, Math.round(fontSize * 0.06));
+  ctx.shadowOffsetY = Math.max(1, Math.round(fontSize * 0.04));
   ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
   ctx.fillText(credit, x, y);
   ctx.restore();

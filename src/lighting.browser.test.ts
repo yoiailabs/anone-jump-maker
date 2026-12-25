@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { createCompositor } from "./compositor.ts";
+import { createLightPass } from "./lighting.ts";
 import type { LoadedPhoto } from "./photos.ts";
 
 it("wraps highlights onto the keyed edge without washing out ink, and can remove light without moving the photo", async () => {
@@ -47,6 +48,154 @@ it("wraps highlights onto the keyed edge without washing out ink, and can remove
   } finally {
     comp.destroy();
     photo.bitmap.close();
+  }
+});
+
+it("lights the inside edge facing a distant warm patch, not a white outline all around", async () => {
+  const source = document.createElement("canvas");
+  source.width = 640;
+  source.height = 360;
+  const ctx = source.getContext("2d")!;
+  const photos: LoadedPhoto[] = [];
+  for (const x of [76, 504]) {
+    ctx.fillStyle = "#646464";
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "#ffca73";
+    ctx.fillRect(x, 136, 60, 64);
+    // A brighter single pixel on the other side must not win over the window.
+    ctx.fillStyle = "white";
+    ctx.fillRect(640 - x, 156, 1, 1);
+    photos.push({ id: String(x), name: "window", bitmap: await createImageBitmap(source), thumbUrl: "" });
+  }
+  ctx.fillStyle = "#21c835";
+  ctx.fillRect(0, 0, 640, 360);
+  ctx.fillStyle = "#222222";
+  ctx.fillRect(200, 100, 240, 160);
+  const comp = createCompositor({ resolutionScale: 1 / 3, createKeyer: () => null });
+  comp.setAspect("landscape");
+  const out = comp.canvas.getContext("2d")!;
+  const video = document.createElement("video");
+  const draw = (frame: number) => {
+    comp.draw(video, photos, { slots: [0, .5] }, frame / 30, "jump", "none",
+      { source, width: 640, height: 360 }, "standard", "none", true);
+    const rgb = (x: number) => Array.from(out.getImageData(x, 180, 1, 1).data);
+    return { left: rgb(202), right: rgb(437), outside: [rgb(198)[0]!, rgb(441)[0]!], center: rgb(320)[0]! };
+  };
+  try {
+    const a = draw(7), b = draw(22);
+    for (const [lit, shadow] of [[a.left, a.right], [b.right, b.left]] as const) {
+      expect(lit[0]! - shadow[0]!).toBeGreaterThan(52);
+      expect(lit[0]! - lit[2]!).toBeGreaterThan(18);
+      expect(shadow[0]!).toBeLessThan(60);
+    }
+    for (const row of [a, b]) {
+      expect(Math.max(...row.outside)).toBeLessThan(111);
+      expect(row.center).toBeLessThan(38);
+    }
+    expect(draw(7)).toEqual(a);
+
+    // Surface shading must reverse as well, including away from the rim.
+    ctx.fillStyle = "#b4b4b4";
+    ctx.fillRect(200, 100, 240, 160);
+    const paper = (x: number) => out.getImageData(x, 180, 1, 1).data[0]!;
+    draw(7);
+    expect(paper(235) - paper(404)).toBeGreaterThan(12);
+    draw(22);
+    expect(paper(404) - paper(235)).toBeGreaterThan(12);
+  } finally {
+    comp.destroy();
+    for (const photo of photos) photo.bitmap.close();
+  }
+});
+
+it("lets the brightest window cast a local glow without whitening the entire photo", async () => {
+  const plate = document.createElement("canvas");
+  plate.width = 640;
+  plate.height = 360;
+  const ctx = plate.getContext("2d")!;
+  ctx.fillStyle = "#505050";
+  ctx.fillRect(0, 0, 640, 360);
+  ctx.fillStyle = "#ffc878";
+  ctx.fillRect(136, 160, 40, 40);
+  const photo: LoadedPhoto = { id: "sun", name: "window", bitmap: await createImageBitmap(plate), thumbUrl: "" };
+  const comp = createCompositor({ resolutionScale: 1 / 3 });
+  comp.setAspect("landscape");
+  const out = comp.canvas.getContext("2d")!;
+  const video = document.createElement("video");
+  const at = (x: number) => out.getImageData(x, 155, 1, 1).data;
+  try {
+    comp.draw(video, [photo], { slots: [0] }, 7 / 30, "jump", "none", undefined, "standard", "none", true);
+    // Identical grey on both sides, well beyond the local blur kernel.
+    expect(at(158)[0]! - at(481)[0]!).toBeGreaterThan(7);
+    expect(at(158)[0]! - at(158)[2]!).toBeGreaterThan(3);
+    expect(Math.abs(at(320)[0]! - 80)).toBeLessThan(3);
+    expect(at(12)[0]!).toBeGreaterThan(72);
+  } finally {
+    comp.destroy();
+    photo.bitmap.close();
+  }
+});
+
+it("lets a bright sky wrap further into the lit stroke than a dark slope below it", async () => {
+  const source = document.createElement("canvas");
+  source.width = 640;
+  source.height = 360;
+  const ctx = source.getContext("2d")!;
+  ctx.fillStyle = "#333";
+  ctx.fillRect(0, 0, 640, 360);
+  ctx.fillStyle = "#d3e0ef";
+  ctx.fillRect(165, 123, 120, 56);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(104, 179, 45, 44);
+  const photo: LoadedPhoto = { id: "sky", name: "sky", bitmap: await createImageBitmap(source), thumbUrl: "" };
+  ctx.fillStyle = "#21c835";
+  ctx.fillRect(0, 0, 640, 360);
+  ctx.fillStyle = "#222";
+  ctx.fillRect(200, 80, 240, 200);
+  const comp = createCompositor({ resolutionScale: 1 / 3, createKeyer: () => null });
+  comp.setAspect("landscape");
+  const out = comp.canvas.getContext("2d")!;
+  const ink = (x: number, y: number) => out.getImageData(x, y, 1, 1).data[1]!;
+  try {
+    comp.draw(document.createElement("video"), [photo], { slots: [0] }, 7 / 30, "jump", "none",
+      { source, width: 640, height: 360 }, "standard", "none", true);
+    // Same distance to the window, same normal. Only the background next to the edge differs.
+    expect(ink(202, 120) - ink(202, 240)).toBeGreaterThan(38);
+    expect(ink(202, 240)).toBeGreaterThan(ink(437, 240) + 40);
+    expect(ink(215, 120)).toBeLessThan(48);
+    expect(ink(198, 240)).toBeLessThan(60);
+  } finally {
+    comp.destroy();
+    photo.bitmap.close();
+  }
+});
+
+it("chooses a real bright area inside each crop, not a clipped lamp or the gap between two windows", async () => {
+  const src = document.createElement("canvas");
+  src.width = 640;
+  src.height = 360;
+  const c = src.getContext("2d")!;
+  c.fillStyle = "#303030";
+  c.fillRect(0, 0, 640, 360);
+  c.fillStyle = "white";
+  c.fillRect(94, 60, 64, 56);
+  c.fillStyle = "#f3c080";
+  c.fillRect(258, 164, 30, 64);
+  c.fillRect(352, 164, 30, 64);
+  const photo = await createImageBitmap(src);
+  const pass = createLightPass();
+  try {
+    const wide = pass.sourceFor(photo, "landscape", "jump");
+    expect(wide.x).toBeLessThan(.2);
+    expect(wide.y).toBeLessThan(.25);
+    const tall = pass.sourceFor(photo, "portrait", "jump");
+    expect(Math.abs(tall.x - .5)).toBeGreaterThan(.16);
+    expect(tall.red).toBeGreaterThan(tall.blue + .2);
+    expect(pass.sourceFor(photo, "landscape", "jump")).toBe(wide);
+    expect(pass.sourceFor(photo, "landscape", "zoom").x).toBeGreaterThan(wide.x);
+  } finally {
+    pass.destroy();
+    photo.close();
   }
 });
 

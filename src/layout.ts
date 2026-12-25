@@ -122,7 +122,7 @@ export function isSwapStyle(value: string): value is SwapStyle {
  */
 export type ImageFilter = "none" | "blur-strong" | "blur-weak";
 
-export const DEFAULT_IMAGE_FILTER: ImageFilter = "blur-strong";
+export const DEFAULT_IMAGE_FILTER: ImageFilter = "blur-weak";
 export const DEFAULT_LIGHTING = "on";
 export const IMAGE_FILTERS = ["none", "blur-weak", "blur-strong"] as const;
 
@@ -484,6 +484,22 @@ export function plateCoverScale(style: SwapStyle): number {
 /** 静止位置の縦ずれ（パネル高さ比）。ジャンプは上寄せ、ズームは中央。 */
 export function plateRestShiftFrac(style: SwapStyle): number {
   return style === "jump" ? JUMP_REST_SHIFT_FRAC : 0;
+}
+
+/** 写真の cover 矩形。`fx.scale` は基準 cover に対する倍率、`fx.dy` はパネル高さ比の縦ずれ。 */
+export function plateDest(
+  photoW: number,
+  photoH: number,
+  panelW: number,
+  panelH: number,
+  fx: Pick<SwapFx, "scale" | "dy">,
+  style: SwapStyle,
+): { x: number; y: number; w: number; h: number } {
+  return coverDest(photoW, photoH, panelW, panelH, {
+    scale: plateCoverScale(style) * fx.scale,
+    // Scale around the panel centre, not the slightly raised photo centre.
+    offsetY: (plateRestShiftFrac(style) * fx.scale + fx.dy) * panelH,
+  });
 }
 
 export function coverDest(

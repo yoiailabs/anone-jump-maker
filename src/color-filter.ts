@@ -15,7 +15,7 @@ export function normalizeColorFilter(value: unknown): ColorFilter {
 }
 
 const LABEL_KEYS: Record<ColorFilter, MessageKey> = {
-  none: "makerFilterNone",
+  none: "makerColorOff",
   auto: "makerFilterAuto",
 };
 
@@ -70,8 +70,8 @@ function gradeForPhoto(data: Uint8ClampedArray) {
 
   // 単調なトーンカーブ。黒と白の近くで補正を弱め、色転びや白飛びを抑える。
   const knots = [
-    [0, 3], [32, 15 + exposure * .18 - contrast * .45], [96, 82 + exposure - contrast * .4],
-    [160, 149 + exposure + contrast * .6], [208, 210 + exposure * .5 + contrast - shoulder * .45],
+    [0, 3], [32, 20 + exposure * .18 - contrast * .45], [96, 93 + exposure - contrast * .4],
+    [160, 160 + exposure + contrast * .6], [208, 212 + exposure * .5 + contrast - shoulder * .45],
     [255, 245 - shoulder],
   ] as const;
   const red = new Float32Array(256), green = new Float32Array(256), blue = new Float32Array(256);
@@ -110,18 +110,19 @@ export function applyColorFilter(
   }
 }
 
-type SoftPlate = { mode: AspectMode; blur: Exclude<ImageFilter, "none"> };
+type SoftPlate = { mode: AspectMode; blur: Exclude<ImageFilter, "none">; compact: boolean };
 
 /**
  * ジャンプの写真は常に画面より大きい。見える範囲をカバーする中央の矩形を
- * 一度だけぼかしてから動かす。拡大時も十分な画素密度（強は1/4、弱は1/2）を
- * 確保し、全フレームの読み戻しと細かい模様のちらつきを避ける。
+ * 一度だけぼかしてから動かす。保存時は強が1/4、弱が1/2。小さいプレビューでは
+ * 弱の作業面も1/4へ落とし、縮小分を差し引いた半径で見た目の幅を揃える。
  */
-function plateSize({ mode, blur }: SoftPlate) {
+function plateSize({ mode, blur, compact }: SoftPlate) {
   const { width, height } = OUTPUTS[mode];
   const px = filterBlurPx(blur, Math.max(width, height));
-  const scale = Math.ceil(JUMP_COVER_SCALE * softwareBlurDownscale(px) * 3) / 3;
-  return { width: width * scale, height: height * scale, px };
+  const down = compact ? .25 : softwareBlurDownscale(px);
+  const scale = Math.ceil(JUMP_COVER_SCALE * down * 3) / 3;
+  return { width: width * scale, height: height * scale, px, down };
 }
 
 /** 透明写真の境界で色が漏れないよう、ぼかす前に下地と合成する。 */
@@ -162,7 +163,8 @@ export function createColorPhotoCache() {
         return source;
       }
       if (cachedSource === source && cachedFilter === filter &&
-        cachedSoft?.mode === soft?.mode && cachedSoft?.blur === soft?.blur) return canvas!;
+        cachedSoft?.mode === soft?.mode && cachedSoft?.blur === soft?.blur &&
+        cachedSoft?.compact === soft?.compact) return canvas!;
       invalidate();
       if (!soft) releaseSoftwareBlurBuffers(blurOwner);
       const next = document.createElement("canvas");
@@ -174,7 +176,8 @@ export function createColorPhotoCache() {
         ctx.drawImage(source, 0, 0, next.width, next.height);
         grades.set(source, gradeForPhoto(ctx.getImageData(0, 0, next.width, next.height).data));
       }
-      const { width, height, px } = soft ? plateSize(soft) : { width: source.width, height: source.height, px: 0 };
+      const size = soft && plateSize(soft);
+      const { width, height } = size ?? source;
       next.width = width;
       next.height = height;
       const dest = coverDest(source.width, source.height, width, height);
@@ -182,9 +185,9 @@ export function createColorPhotoCache() {
       ctx.drawImage(source, dest.x, dest.y, dest.w, dest.h);
       const image = ctx.getImageData(0, 0, width, height);
       applyColorFilter(image.data, filter, grades.get(source));
-      if (soft) {
+      if (size) {
         flatten(image.data);
-        blurImage(image, softwareBlurRadius(px), softwareBlurPasses(px), blurOwner);
+        blurImage(image, softwareBlurRadius(size.px, size.down), softwareBlurPasses(size.px), blurOwner);
       }
       ctx.putImageData(image, 0, 0);
       cachedSource = source;
