@@ -1,5 +1,7 @@
 import { DEFAULT_LOCALE, t, type Locale, type MessageKey } from "./i18n.ts";
 
+export const ALBUM_NEWS_HREF = "https://www.nanatsukaze.com/contents/1141644";
+
 /** 公式「あのね」MV。上部 JumpLoop と公式欄の埋め込みで同じ ID を使う。 */
 export const OFFICIAL_MV_VIDEO_ID = "M-IayQIR0XA";
 export const OFFICIAL_MV_WATCH_HREF = `https://www.youtube.com/watch?v=${OFFICIAL_MV_VIDEO_ID}`;

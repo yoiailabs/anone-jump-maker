@@ -41,6 +41,109 @@ body:has(.privacy-app, #makerView:not([hidden]), #studioView[data-phase="pick"]:
   margin-top: var(--space-md);
 }
 
+.album-news {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  margin-top: var(--space-xs);
+  padding: 0.85rem;
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.album-disc {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--sky);
+}
+
+.album-news time,
+.album-details {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.album-details {
+  margin-top: 0.25rem;
+  color: var(--mute);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.album-details svg {
+  vertical-align: middle;
+}
+
+.album-news:is(:hover, :focus-visible) .album-details {
+  color: var(--ink);
+}
+
+@container page (width < 24rem) {
+  .album-disc {
+    display: none;
+  }
+}
+
+/* Keep the normal logo size. Leave the header stacked when text is enlarged. */
+@container page (min-width: 20rem) {
+  #makerTitle {
+    margin: 0;
+  }
+}
+
+/* On narrow phones, make space for the GitHub tap target beside the bouncing logo. */
+@container page (20rem <= width < 23.5rem) {
+  #makerTitle {
+    margin-left: min(0px, 100% - 20.5rem);
+  }
+
+  #makerHeaderGitHub {
+    right: -0.3rem;
+  }
+}
+
+/* Fit the 16:9 sample in the height left by the logo, actions and announcement. */
+@media (width < 44rem) and (32rem < height < 52rem) {
+  #makerView .loop-link {
+    max-width: max(9rem, (100svh - 29rem) * 16 / 9);
+  }
+
+  .hero .loop-wrap {
+    margin: 0.75rem 0 calc(var(--loop-shadow-y) + 1rem);
+  }
+
+  .maker-story {
+    margin-top: 1rem;
+    gap: var(--space-xs);
+  }
+
+  .album-news {
+    margin-top: 0;
+    padding: var(--space-xs);
+    line-height: 1.4;
+  }
+}
+
+/* The stacked layout uses the larger logo above the phone breakpoint. */
+@media (40rem < width < 44rem) {
+  #makerHeaderGitHub {
+    right: -1rem;
+  }
+
+  #makerView .loop-link {
+    max-width: max(9rem, (100svh - 33rem) * 16 / 9);
+  }
+}
+
 /* Give the sample its own column once there is room for both the action and the film. */
 @media (min-width: 44rem), (max-height: 32rem) {
   @container page (min-width: 30rem) {
@@ -67,12 +170,11 @@ body:has(.privacy-app, #makerView:not([hidden]), #studioView[data-phase="pick"]:
         "more film";
       row-gap: clamp(1rem, 2.8svh, 1.65rem);
       min-height: clamp(32rem, min(75vw, 100svh - 5.5rem), 44rem);
-      padding-block: 3rem 2rem;
+      padding-block: 1rem 2rem;
     }
 
     #makerTitle {
       grid-area: title;
-      margin: 0;
     }
 
     #makerTitle .hero-logo {
@@ -213,6 +315,23 @@ body:has(.privacy-app, #makerView:not([hidden]), #studioView[data-phase="pick"]:
   .site-footer-links {
     width: 100%;
     justify-content: space-between;
+  }
+}
+
+/* Short two-column windows need tighter spacing, not a smaller logo. */
+@media (min-width: 44rem) and (32rem < height < 39rem) {
+  #makerView .hero {
+    padding-top: 0;
+    row-gap: 0.75rem;
+  }
+
+  .maker-story {
+    gap: var(--space-xs);
+  }
+
+  .album-news {
+    margin-top: 0;
+    padding: var(--space-xs);
   }
 }
 

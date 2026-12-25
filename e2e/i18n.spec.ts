@@ -195,6 +195,28 @@ test.describe("crawlers keep the default Japanese URL", () => {
   });
 });
 
+test("links the debut album announcement from each localized homepage only", async ({ page }) => {
+  await blockAnalytics(page);
+  const announcement = page.locator('a[href="https://www.nanatsukaze.com/contents/1141644"]');
+  for (const [path, title, release] of [
+    ["/", "ナナツカゼ 1st Album『青』", "2027年3月10日発売"],
+    ["/en/", "Nanatsukaze’s debut album, 青 (Ao)", "March 10, 2027"],
+    ["/ko/", "Nanatsukaze 첫 앨범 『青』", "2027년 3월 10일 발매"],
+    ["/zh/", "Nanatsukaze 首张专辑《青》", "2027年3月10日发行"],
+  ] as const) {
+    await page.goto(path);
+    await waitForAppReady(page);
+    await expect(announcement).toBeVisible();
+    await expect(announcement).toContainText(title);
+    await expect(announcement).toContainText(release);
+    await expect(announcement).toHaveAttribute("target", "_blank");
+    await expect(announcement).toHaveAttribute("rel", "noopener noreferrer");
+  }
+  await page.locator("#toStudio").click();
+  await expect(page.locator("#studioView")).toBeVisible();
+  await expect(announcement).toBeHidden();
+});
+
 test.describe("song and artist names", () => {
   test.beforeEach(async ({ page }) => {
     await blockAnalytics(page);

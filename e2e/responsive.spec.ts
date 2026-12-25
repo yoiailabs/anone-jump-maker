@@ -29,6 +29,30 @@ test("the movie and start action share the first screen, then stack on phones", 
   await expect(start).toBeInViewport({ ratio: 1 });
 });
 
+test("the album link fits on the first screen below the maker actions", async ({ page }) => {
+  await blockAnalytics(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const path of ["/", "/en/"]) {
+    await page.goto(path);
+    await waitForAppReady(page);
+    await page.evaluate(() => document.fonts.ready);
+    // Include the Duo cover, unfolded display and rotated display with Safari controls visible.
+    for (const [width, height, logoWidth] of [
+      [320, 568, 256], [360, 540, 256], [375, 600, 256], [390, 664, 256], [430, 740, 256], [1280, 640, 400],
+      [382, 580, 256], [951, 537, 320], [669, 819, 352],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const logo = await bounds(page.locator("#makerTitle .hero-logo"));
+      expect.soft(logo.width, `${path} logo at ${width}×${height}`).toBeCloseTo(logoWidth, 0);
+      const album = await bounds(page.locator(".album-news"));
+      const community = await bounds(page.locator("#toCommunity"));
+      expect.soft(album.bottom, `${path} at ${width}×${height}`).toBeLessThanOrEqual(height);
+      expect(album.top).toBeGreaterThan(community.bottom);
+      expect((await bounds(page.locator("#toStudio"))).height).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
 test("both ways to pick photos fit without scrolling on a laptop and tablet", async ({ page }) => {
   await blockAnalytics(page);
   await page.goto("/make/");
