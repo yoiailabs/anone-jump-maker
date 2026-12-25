@@ -32,6 +32,9 @@ export default {
     if (url.pathname.startsWith("/_astro/")) {
       return hashedAsset(request, env);
     }
+    if (url.pathname === "/official-assets/template/landscape.mp4") {
+      return templateVideo(request, env);
+    }
     const retired = retiredCommunityRedirect(url.pathname, url.search);
     if (retired) {
       return new Response(null, {
@@ -90,6 +93,50 @@ export default {
     return new Response(asset.body, { status: asset.status, headers });
   },
 };
+
+/**
+ * 静的アセットが Range に全編 200 で応じると、Chrome の seekable は [0, 0] のまま。
+ * 最初のポーズと手動シークのため、この MP4 だけ単一のバイト範囲を補う。
+ */
+async function templateVideo(request: Request, env: AssetsEnv): Promise<Response> {
+  if (!env.ASSETS) return new Response(null, { status: 404 });
+  const asset = await env.ASSETS.fetch(request);
+  if (asset.status !== 200) return asset;
+  if (asset.headers.get("content-type")?.split(";")[0].trim() !== "video/mp4") {
+    await asset.body?.cancel();
+    return new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
+  }
+
+  const encoding = asset.headers.get("content-encoding");
+  if (encoding && encoding.toLowerCase() !== "identity") return asset;
+
+  const headers = new Headers(asset.headers);
+  headers.set("accept-ranges", "bytes");
+  const range = request.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/i);
+  // If-Range は強い ETag の一致を確認できる場合だけ引き継ぐ。
+  const validator = request.headers.get("if-range");
+  const same = validator === null || (validator.startsWith('"') && validator === headers.get("etag"));
+  if (request.method !== "GET" || !same || !range || (!range[1] && !range[2])) {
+    return new Response(asset.body, { headers });
+  }
+
+  // 通常の bytes=0- は全編をメモリに読み込まず、そのまま流す。
+  const length = Number(headers.get("content-length"));
+  const blob = Number.isSafeInteger(length) && length > 0 ? null : await asset.blob();
+  const size = blob?.size ?? length;
+  const first = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const last = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+  if (first > last) {
+    if (!blob) await asset.body?.cancel();
+    return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  }
+  headers.set("content-length", String(last - first + 1));
+  headers.set("content-range", `bytes ${first}-${last}/${size}`);
+  const body = first === 0 && last === size - 1
+    ? blob ?? asset.body
+    : (blob ?? await asset.blob()).slice(first, last + 1);
+  return new Response(body, { status: 206, headers });
+}
 
 async function hashedAsset(request: Request, env: AssetsEnv): Promise<Response> {
   if (!env.ASSETS) return scriptMiss();

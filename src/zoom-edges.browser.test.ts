@@ -184,14 +184,17 @@ describe("zoom plate edges", () => {
           return [data[i]!, data[i + 1]!, data[i + 2]!];
         };
         for (const x of [2, w / 2, w - 3]) {
-          for (const y of [2, h / 2, h - 3]) {
+          // The shadow of the overlaid credit reaches h-3 in WebKit. Check the
+          // actual top/bottom scanlines so we measure just the mirrored photo.
+          for (const y of [0, h / 2, h - 1]) {
             const reflect = (p: number, start: number, size: number) => {
               if (p < start) return 2 * start - p;
               if (p > start + size) return 2 * (start + size) - p;
               return p;
             };
             const actual = sample(x, y);
-            const expected = sample(reflect(x, dest.x, dest.w), reflect(y, dest.y, dest.h));
+            // Mirror pixel centres, not their top-left corners, around the fractional tile boundary.
+            const expected = sample(reflect(x + .5, dest.x, dest.w), reflect(y + .5, dest.y, dest.h));
             actual.forEach((value, c) => expect(Math.abs(value - expected[c]!)).toBeLessThanOrEqual(2));
           }
         }

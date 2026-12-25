@@ -5,6 +5,7 @@ import {
   KEY_GREEN_KILL,
   KEY_PARAMS,
   KEY_SAMPLE_COUNT,
+  PAPER_LIGHT,
   colorDistance,
   despill,
   keyAlpha,
@@ -45,6 +46,31 @@ describe("keyAlpha", () => {
     expect(keyAlpha(244, 244, 244, ...landscape)).toBeGreaterThan(0.9);
   });
 
+  it("neutralises green spill on dark ink far from the key colour, without greying yellow details", () => {
+    const key = [33, 200, 53] as const;
+    const [r, g, b] = despill(16, 55, 18, ...key);
+    expect(g - Math.max(r, b)).toBeLessThan(3);
+    expect(despill(224, 164, 42, ...key)).toEqual([224, 164, 42]);
+    expect(despill(18, 56, 22, 200, 32, 50)).toEqual([18, 56, 22]);
+    expect(keyAlpha(16, 55, 18, ...key)).toBe(1);
+  });
+
+  it("restores neutral ink density without crushing dark detail, tinting the paper or suppressing accents", () => {
+    const width = 32, height = 18;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([33, 200, 53, 255], i);
+    const start = (width * 9 + 8) * 4;
+    data.set([30, 30, 30, 255, 42, 42, 42, 255, 64, 64, 64, 255, 182, 182, 182, 255, 221, 176, 38, 255], start);
+    keyImageData({ data, width, height } as ImageData);
+    const [dark, ink, line] = [0, 4, 8].map((i) => data[start + i]!);
+    expect(dark!).toBeGreaterThan(0);
+    expect(dark!).toBeLessThan(ink!);
+    expect(ink!).toBeLessThan(18);
+    expect(line!).toBeGreaterThan(ink! + 12);
+    expect(data[start + 6]!).toBeGreaterThan(ink! + 4);
+    expect([...data.slice(start + 12, start + 20)]).toEqual([182, 182, 182, 255, 221, 176, 38, 255]);
+  });
+
   it("uses the shared thresholds", () => {
     expect(KEY_PARAMS.tolerance).toBeGreaterThan(20);
     expect(KEY_PARAMS.darkProtect).toBeLessThan(80);
@@ -75,6 +101,54 @@ describe("key sample points", () => {
 });
 
 describe("keyImageData", () => {
+  it("keeps ink, lit paper and the small gold accent apart on the original plate", () => {
+    const width = 64, height = 36;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([32, 208, 58, 255], i);
+    // Typical source samples, below centre where the directional light falls off.
+    const start = (width * 25 + 31) * 4;
+    data.set([41, 42, 43, 255, 175, 179, 185, 255, 192, 167, 97, 255], start);
+    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, PAPER_LIGHT);
+    const [ink, , , , r, g, b, , gold, amber, blue] = data.subarray(start);
+    expect(ink).toBeGreaterThan(15);
+    expect(ink).toBeLessThan(30);
+    expect(g!).toBeGreaterThan(165);
+    expect(r!).toBeGreaterThan(g! + 2);
+    expect(b!).toBeGreaterThan(r!);
+    expect(gold!).toBeGreaterThan(196);
+    expect(amber!).toBeLessThan(g!);
+    expect(blue!).toBeLessThan(85);
+  });
+
+  it("brightens the paper facing the light without turning its ink grey", () => {
+    const width = 64, height = 36;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([30, 196, 45, 255], i);
+    const left = (width * 18 + 16) * 4;
+    const right = (width * 18 + 47) * 4;
+    for (const pos of [left, right]) data.set([181, 181, 181, 255, 42, 42, 42, 255], pos);
+    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, { x: -1.6, y: 0 });
+    expect(data[right + 1]).toBeGreaterThan(201);
+    expect(data[left + 1]).toBeLessThan(177);
+    expect(data[right + 5]).toBeLessThan(33);
+  });
+
+  it("shades the paper from the top left without changing keyed coverage", () => {
+    const width = 64, height = 36;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([30, 196, 45, 255], i);
+    const point = (x: number, y: number) => (y * width + x) * 4;
+    const top = point(18, 6), lower = point(46, 29);
+    for (const i of [top, lower]) data.set([190, 190, 190, 255], i);
+    const plain = { width, height, data: data.slice() } as ImageData;
+    keyImageData(plain);
+    keyImageData({ width, height, data } as ImageData, KEY_PARAMS, PAPER_LIGHT);
+    expect(data[top]).toBeGreaterThan(plain.data[top]!);
+    expect(data[lower]).toBeLessThan(plain.data[lower]! - 20);
+    expect(data[lower + 2]).toBeGreaterThan(data[lower + 1]!);
+    expect(data.filter((_, i) => i % 4 === 3)).toEqual(plain.data.filter((_, i) => i % 4 === 3));
+  });
+
   it("keys a solid plate and keeps a dark line opaque", () => {
     expect(colorDistance(0, 0, 0, 0, 0, 0)).toBe(0);
     expect(luma(255, 255, 255)).toBeCloseTo(255, 5);

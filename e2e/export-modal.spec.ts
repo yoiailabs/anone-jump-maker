@@ -105,8 +105,8 @@ test("generation blocks Escape, backdrop clicks and background focus until cance
     await expect(page.locator(".studio-options input:disabled")).toHaveCount(0);
     expect(await selected.evaluateAll((inputs: HTMLInputElement[]) => inputs.map((input) => input.value))).toEqual(before);
 
-    await chooseOption(page, "swap", "jump");
-    await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
+    await chooseOption(page, "swap", "zoom");
+    await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
   } finally {
     release();
   }
@@ -247,7 +247,7 @@ test("generation continues after Escape and closes on Escape when ready across r
     await disableFileSharing(page);
     const download = page.waitForEvent("download");
     await page.locator("#downloadExportBtn").click();
-    expect((await download).suggestedFilename()).toMatch(/^anone-zoom-9x16\.(mp4|webm)$/);
+    expect((await download).suggestedFilename()).toMatch(/^anone-jump-9x16-blur-weak-auto\.(mp4|webm)$/);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(dialog).not.toHaveAttribute("data-open");
@@ -278,6 +278,6 @@ test("export errors close the modal and leave the feedback and page accessible",
   await expect(page.locator("#exportPanel")).not.toHaveAttribute("data-open");
   await expect(page.locator("#saveBtn")).toBeFocused();
 
-  await chooseOption(page, "swap", "jump");
-  await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
+  await chooseOption(page, "swap", "zoom");
+  await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
 });

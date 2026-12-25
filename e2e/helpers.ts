@@ -28,7 +28,7 @@ const SHORT_CUTS = {
 } as const;
 
 /** WebKit on Linux often lacks H.264; Chromium bundled by Playwright often does too. VP8 WebM is the portable fixture. */
-export async function stubShortTemplate(page: Page): Promise<void> {
+export async function stubShortTemplate(page: Page, { seekable = false } = {}): Promise<void> {
   const webm = await readFile(path.join(fixturesDir, "clip.webm"));
   const serveClip = () => ({
     body: webm,
@@ -40,7 +40,18 @@ export async function stubShortTemplate(page: Page): Promise<void> {
   });
 
   await page.route("**/official-assets/template/landscape-cuts.json", (route) => route.fulfill({ json: SHORT_CUTS }));
-  await page.route("**/official-assets/template/landscape.mp4", (route) => route.fulfill(serveClip()));
+  await page.route("**/official-assets/template/landscape.mp4", async (route) => {
+    // Chromium treats a 200 response to a Range request as a non-seekable stream.
+    const range = seekable && /^bytes=(\d+)-(\d*)$/.exec(await route.request().headerValue("range") ?? "");
+    if (!range) return route.fulfill(serveClip());
+    const start = Number(range[1]);
+    const end = Math.min(webm.length - 1, range[2] ? Number(range[2]) : webm.length - 1);
+    const clip = serveClip();
+    return route.fulfill({
+      ...clip, status: 206, body: webm.subarray(start, end + 1),
+      headers: { ...clip.headers, "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${webm.length}` },
+    });
+  });
 }
 
 /** ダウンロードを待つテストでのみ、macOS WebKit などのファイル共有を無効にする。 */
@@ -91,18 +102,19 @@ export async function fileChooserFor(page: Page, action: () => Promise<unknown>)
 
 export type EditorTab = "photos" | "motion" | "look";
 
-/** 写真を選んだあとの編集シートで、radio の name が入っているタブ。向き（aspect）はシートの外、プレビューの下。 */
+/** 写真を選んだあとの編集シートで、radio の name が入っているタブ。向き（aspect）はシートの外、プレビューの上。 */
 export const EDITOR_TAB_FOR_OPTION: Record<string, EditorTab | undefined> = {
   swap: "motion",
   character: "motion",
   color_filter: "look",
+  light: "look",
   filter: "look",
 };
 
 /** 編集シートを開いたまま、指定のタブへ切り替える。 */
 export async function openEditorTab(page: Page, tab: EditorTab): Promise<void> {
   const handle = page.locator("#sheetHandle");
-  if ((await handle.getAttribute("aria-expanded")) === "false") await handle.click();
+  if (await handle.isVisible() && (await handle.getAttribute("aria-expanded")) === "false") await handle.click();
   await page.locator(`#studioTab-${tab}`).click();
   await expect(page.locator(`#studioPanel-${tab}`)).toBeVisible();
 }

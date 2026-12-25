@@ -52,8 +52,8 @@ describe("parseAppPath", () => {
 describe("pathForApp", () => {
   it("omits a prefix for Japanese and prefixes other locales", () => {
     expect(pathForApp("ja", "maker")).toBe("/");
-    expect(pathForApp("ja", "studio")).toBe("/make");
-    expect(pathForApp("en", "studio")).toBe("/en/make");
+    expect(pathForApp("ja", "studio")).toBe("/make/");
+    expect(pathForApp("en", "studio")).toBe("/en/make/");
     expect(pathForApp("ja", "privacy")).toBe("/privacy");
     expect(pathForApp("ja", "terms")).toBe("/terms");
     expect(pathForApp("en", "maker")).toBe("/en");
@@ -82,7 +82,7 @@ describe("localeFromAcceptLanguage", () => {
 describe("localeRedirectLocation", () => {
   it("redirects unprefixed paths when the browser language is not Japanese", () => {
     expect(localeRedirectLocation("/", "", null, "en-US")).toBe("/en");
-    expect(localeRedirectLocation("/make", "", null, "en-US")).toBe("/en/make");
+    expect(localeRedirectLocation("/make", "", null, "en-US")).toBe("/en/make/");
     expect(localeRedirectLocation("/privacy", "", null, "en-US")).toBeNull();
     expect(localeRedirectLocation("/terms", "", null, "en-US")).toBeNull();
     expect(localeRedirectLocation("/privacy", "", "anone-locale=en", "ja")).toBeNull();
@@ -92,7 +92,7 @@ describe("localeRedirectLocation", () => {
 
   it("canonicalizes /ja onto the unprefixed default URLs", () => {
     expect(localeRedirectLocation("/ja", "", null, "en")).toBe("/");
-    expect(localeRedirectLocation("/ja/make", "", null, null)).toBe("/make");
+    expect(localeRedirectLocation("/ja/make", "", null, null)).toBe("/make/");
     expect(localeRedirectLocation("/ja/privacy", "", null, null)).toBe("/privacy");
     expect(localeRedirectLocation("/ja/terms", "", null, null)).toBe("/terms");
   });
@@ -175,8 +175,8 @@ describe("messages", () => {
     expect(t("ko", "studioOptions")).toBe("옵션");
     expect(t("zh", "studioOptions")).toBe("选项");
     expect(t("ja", "studioOptionAspect")).toBe("向き");
-    expect(t("ja", "studioOptionEffect")).toBe("エフェクト");
-    expect(t("ja", "studioOptionFilter")).toBe("フィルター");
+    expect(t("ja", "studioOptionEffect")).toBe("動き");
+    expect(t("ja", "studioOptionFilter")).toBe("カラー調整");
     expect(t("ja", "studioOptionCharacter")).toBe("キャラサイズ");
     expect(t("en", "studioOptionAspect")).toBe("Aspect");
     expect(t("en", "studioOptionCharacter")).toBe("Character size");

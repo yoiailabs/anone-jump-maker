@@ -1,6 +1,9 @@
+import { blurImage, releaseSoftwareBlurBuffers, softwareBlurDownscale, softwareBlurPasses, softwareBlurRadius } from "./blur.ts";
+import { coverDest, filterBlurPx, JUMP_COVER_SCALE, OUTPUTS, type AspectMode, type ImageFilter } from "./layout.ts";
 import { t, type Locale, type MessageKey } from "./i18n.ts";
 
-export const COLOR_FILTERS = ["none", "dynamic", "dramatic", "film"] as const;
+export const COLOR_FILTERS = ["auto", "none"] as const;
+export const DEFAULT_COLOR_FILTER = COLOR_FILTERS[0];
 export type ColorFilter = (typeof COLOR_FILTERS)[number];
 
 export function isColorFilter(value: unknown): value is ColorFilter {
@@ -12,101 +15,184 @@ export function normalizeColorFilter(value: unknown): ColorFilter {
 }
 
 const LABEL_KEYS: Record<ColorFilter, MessageKey> = {
-  none: "makerFilterNone",
-  dramatic: "makerFilterDramatic",
-  dynamic: "makerFilterDynamic",
-  film: "makerFilterFilm",
+  none: "makerColorOff",
+  auto: "makerFilterAuto",
 };
 
 export function colorFilterLabel(filter: ColorFilter, locale: Locale): string {
   return t(locale, LABEL_KEYS[filter]);
 }
 
-type Recipe = {
-  saturation: number;
-  contrast: number;
-  gamma: number;
-  lift: number;
-  gain: readonly [number, number, number];
-};
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+const luma = (r: number, g: number, b: number) => (54 * r + 183 * g + 19 * b + 128) >> 8;
 
-/** sRGB のトーン調整。 */
-export const COLOR_FILTER_RECIPES: Record<ColorFilter, Recipe> = {
-  none: { saturation: 1, contrast: 1, gamma: 1, lift: 0, gain: [1, 1, 1] },
-  dramatic: { saturation: 0.82, contrast: 1.18, gamma: 1.06, lift: 0, gain: [1, 1, 1] },
-  dynamic: { saturation: 1.18, contrast: 1.12, gamma: 1, lift: 0, gain: [1, 1, 1] },
-  film: { saturation: 0.78, contrast: 0.88, gamma: 1, lift: 10, gain: [1.03, 1, 0.96] },
-};
-
-const clamp = (v: number) => Math.max(0, Math.min(255, v));
-const LUMA = [0.2126, 0.7152, 0.0722] as const;
-
-/** 行列の積を 8bit 固定小数の参照表にし、画素ループから乗算を外す。 */
-export function buildColorTransform(filter: ColorFilter) {
-  const recipe = COLOR_FILTER_RECIPES[filter];
-  const matrix = Array.from({ length: 3 }, (_, row) =>
-    LUMA.map((weight, col) => (1 - recipe.saturation) * weight + (row === col ? recipe.saturation : 0)),
-  );
-  const contributions = matrix.flatMap((row) => row.map((weight) =>
-    Int32Array.from({ length: 256 }, (_, i) => Math.round(weight * i * 256)),
-  ));
-  const lut = recipe.gain.map((gain) => Uint8Array.from({ length: 256 }, (_, i) => {
-    const tone = (Math.pow(i / 255, recipe.gamma) - 0.5) * recipe.contrast + 0.5;
-    return Math.round(clamp(tone * (255 - recipe.lift) * gain + recipe.lift));
-  }));
-  return { matrix, contributions, lut };
+function percentile(histogram: Uint32Array, count: number, q: number): number {
+  let left = Math.ceil(count * q);
+  for (let i = 0; i < histogram.length; i++) {
+    left -= histogram[i]!;
+    if (left <= 0) return i;
+  }
+  return 255;
 }
 
-const TRANSFORMS = Object.fromEntries(COLOR_FILTERS.map((filter) => [filter, buildColorTransform(filter)])) as
-  Record<ColorFilter, ReturnType<typeof buildColorTransform>>;
+/**
+ * カットやフラッシュに引っ張られないよう、動かす前の写真で一度だけ決める。
+ * MVの静止点は暗部が青く、明部が淡い赤紫。各写真の明暗差は残し、
+ * 全カットを同じ露出・彩度に揃えない。プレビューと書き出しで共用する。
+ */
+function gradeForPhoto(data: Uint8ClampedArray) {
+  const levels = new Uint32Array(256);
+  const chroma = new Uint32Array(256);
+  const pixels = data.length / 4;
+  const samples = Math.min(pixels, 16_384);
+  let count = 0;
+  for (let n = 0; n < samples; n++) {
+    // 各区間から一つ。固定間隔だと縞模様や画像の同じ列だけを拾うことがある。
+    const phase = ((n * 137) % 251) / 251;
+    const i = Math.floor((n + phase) * pixels / samples) * 4;
+    const weight = data[i + 3]!;
+    if (!weight) continue;
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+    levels[luma(r, g, b)]! += weight;
+    chroma[Math.max(r, g, b) - Math.min(r, g, b)]! += weight;
+    count += weight;
+  }
+  if (!count) return null;
+  const low = percentile(levels, count, .05);
+  const mid = percentile(levels, count, .5);
+  const high = percentile(levels, count, .95);
+  const vivid = percentile(chroma, count, .9);
+  const exposure = clamp((98 - mid) * .24, -27, 22);
+  const contrast = clamp((148 - (high - low)) / 14, -4, 7);
+  const shoulder = clamp((high - 194) / 5, 0, 12);
+  const tint = clamp((vivid - 4) / 24, 0, 1);
+  const saturation = clamp(.80 - Math.max(0, vivid - 36) * .0023, .52, .80);
 
-/** アルファは保持。none は画素に触れず、そのまま返す。プレビュー・保存で共用。 */
-export function applyColorFilter(data: Uint8ClampedArray, filter: ColorFilter): void {
+  // 単調なトーンカーブ。黒と白の近くで補正を弱め、色転びや白飛びを抑える。
+  const knots = [
+    [0, 3], [32, 20 + exposure * .18 - contrast * .45], [96, 93 + exposure - contrast * .4],
+    [160, 160 + exposure + contrast * .6], [208, 212 + exposure * .5 + contrast - shoulder * .45],
+    [255, 245 - shoulder],
+  ] as const;
+  const red = new Float32Array(256), green = new Float32Array(256), blue = new Float32Array(256);
+  for (let k = 1; k < knots.length; k++) {
+    const [x0, y0] = knots[k - 1]!, [x1, y1] = knots[k]!;
+    for (let y = x0; y <= x1; y++) {
+      const t = y / 255;
+      const tone = y0 + (y1 - y0) * (y - x0) / (x1 - x0);
+      red[y] = tone + tint * (9 * t - 1.5);
+      green[y] = tone - tint * 2.6 * t;
+      blue[y] = tone + tint * (5 + 9 * t * (1 - t) - 2 * t);
+    }
+  }
+  return { red, green, blue, saturation };
+}
+
+/** 画素ループでは輝度の参照表と色差だけを使う。アルファは保持する。 */
+export function applyColorFilter(
+  data: Uint8ClampedArray,
+  filter: ColorFilter,
+  photoGrade?: ReturnType<typeof gradeForPhoto>,
+): void {
   if (filter === "none") return;
-  const { contributions: c, lut } = TRANSFORMS[filter];
-  const [rr, rg, rb, gr, gg, gb, br, bg, bb] = c as [Int32Array, Int32Array, Int32Array, Int32Array, Int32Array, Int32Array, Int32Array, Int32Array, Int32Array];
-  const [rLut, gLut, bLut] = lut as [Uint8Array, Uint8Array, Uint8Array];
+  const grade = photoGrade === undefined ? gradeForPhoto(data) : photoGrade;
+  if (!grade) return;
+  const { red, green, blue, saturation } = grade;
   for (let i = 0; i < data.length; i += 4) {
-    const r = data[i]!;
-    const g = data[i + 1]!;
-    const b = data[i + 2]!;
-    data[i] = rLut[clamp((rr[r]! + rg[g]! + rb[b]! + 128) >> 8)]!;
-    data[i + 1] = gLut[clamp((gr[r]! + gg[g]! + gb[b]! + 128) >> 8)]!;
-    data[i + 2] = bLut[clamp((br[r]! + bg[g]! + bb[b]! + 128) >> 8)]!;
+    if (!data[i + 3]) continue;
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+    const y = luma(r, g, b);
+    // 広い青空や草の色を落としつつ、夕日や灯りの暖色は濁らせない。
+    const sat = saturation + clamp((r - b - 64) / 800, 0, .14);
+    data[i] = red[y]! + (r - y) * sat;
+    data[i + 1] = green[y]! + (g - y) * sat;
+    data[i + 2] = blue[y]! + (b - y) * sat;
   }
 }
 
-/** 現在の写真だけを保持する。最大 2880²×4 ≒ 32MiB、画素配列は生成時だけ。 */
+type SoftPlate = { mode: AspectMode; blur: Exclude<ImageFilter, "none">; compact: boolean };
+
+/**
+ * ジャンプの写真は常に画面より大きい。見える範囲をカバーする中央の矩形を
+ * 一度だけぼかしてから動かす。保存時は強が1/4、弱が1/2。小さいプレビューでは
+ * 弱の作業面も1/4へ落とし、縮小分を差し引いた半径で見た目の幅を揃える。
+ */
+function plateSize({ mode, blur, compact }: SoftPlate) {
+  const { width, height } = OUTPUTS[mode];
+  const px = filterBlurPx(blur, Math.max(width, height));
+  const down = compact ? .25 : softwareBlurDownscale(px);
+  const scale = Math.ceil(JUMP_COVER_SCALE * down * 3) / 3;
+  return { width: width * scale, height: height * scale, px, down };
+}
+
+/** 透明写真の境界で色が漏れないよう、ぼかす前に下地と合成する。 */
+function flatten(data: Uint8ClampedArray) {
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 255) continue;
+    const a = data[i + 3]! / 255;
+    data[i] = data[i]! * a + 10 * (1 - a);
+    data[i + 1] = data[i + 1]! * a + 8 * (1 - a);
+    data[i + 2] = data[i + 2]! * a + 6 * (1 - a);
+    data[i + 3] = 255;
+  }
+}
+
+/** 画素を持つのは現在の写真だけ。各写真の小さな補正表は素材の寿命に追従する。 */
 export function createColorPhotoCache() {
   let cachedSource: ImageBitmap | undefined;
   let cachedFilter: ColorFilter = "none";
+  let cachedSoft: SoftPlate | undefined;
   let canvas: HTMLCanvasElement | undefined;
-  const clear = () => {
+  const grades = new WeakMap<ImageBitmap, ReturnType<typeof gradeForPhoto>>();
+  const blurOwner = {};
+  const invalidate = () => {
     if (canvas) canvas.width = canvas.height = 0;
     canvas = undefined;
     cachedSource = undefined;
-    cachedFilter = "none";
+    cachedSoft = undefined;
+  };
+  const clear = () => {
+    invalidate();
+    releaseSoftwareBlurBuffers(blurOwner);
   };
   return {
     clear,
-    get(source: ImageBitmap | undefined, filter: ColorFilter): ImageBitmap | HTMLCanvasElement | undefined {
-      if (!source || filter === "none") {
+    get(source: ImageBitmap | undefined, filter: ColorFilter, soft?: SoftPlate): ImageBitmap | HTMLCanvasElement | undefined {
+      if (!source || (filter === "none" && !soft)) {
         clear();
         return source;
       }
-      if (cachedSource === source && cachedFilter === filter) return canvas!;
-      clear();
+      if (cachedSource === source && cachedFilter === filter &&
+        cachedSoft?.mode === soft?.mode && cachedSoft?.blur === soft?.blur &&
+        cachedSoft?.compact === soft?.compact) return canvas!;
+      invalidate();
+      if (!soft) releaseSoftwareBlurBuffers(blurOwner);
       const next = document.createElement("canvas");
-      next.width = source.width;
-      next.height = source.height;
       const ctx = next.getContext("2d", { willReadFrequently: true });
       if (!ctx) throw new Error("Canvas2D が使えません");
-      ctx.drawImage(source, 0, 0);
-      const image = ctx.getImageData(0, 0, next.width, next.height);
-      applyColorFilter(image.data, filter);
+      if (filter === "auto" && !grades.has(source)) {
+        // 画角・ぼかしの変更で色が変わらないよう、トリミング前の全体を分析。
+        next.width = next.height = 128;
+        ctx.drawImage(source, 0, 0, next.width, next.height);
+        grades.set(source, gradeForPhoto(ctx.getImageData(0, 0, next.width, next.height).data));
+      }
+      const size = soft && plateSize(soft);
+      const { width, height } = size ?? source;
+      next.width = width;
+      next.height = height;
+      const dest = coverDest(source.width, source.height, width, height);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(source, dest.x, dest.y, dest.w, dest.h);
+      const image = ctx.getImageData(0, 0, width, height);
+      applyColorFilter(image.data, filter, grades.get(source));
+      if (size) {
+        flatten(image.data);
+        blurImage(image, softwareBlurRadius(size.px, size.down), softwareBlurPasses(size.px), blurOwner);
+      }
       ctx.putImageData(image, 0, 0);
       cachedSource = source;
       cachedFilter = filter;
+      cachedSoft = soft;
       canvas = next;
       return canvas;
     },

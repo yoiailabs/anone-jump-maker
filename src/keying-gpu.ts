@@ -1,5 +1,9 @@
 import { ensureCanvasSize } from "./canvas-size.ts";
 import {
+  INK_DENSITY,
+  PAPER_LIGHT,
+  type PaperShade,
+  PAPER_TONE,
   KEY_DESPILL_INNER,
   KEY_DESPILL_STRENGTH,
   KEY_GREEN_KILL,
@@ -28,6 +32,7 @@ export type GpuKeyer = {
     band: Rect,
     destW: number,
     destH: number,
+    lighting?: PaperShade,
   ) => boolean;
   destroy: () => void;
   isLost: () => boolean;
@@ -107,6 +112,8 @@ uniform float u_greenSoft;
 uniform float u_greenKill;
 uniform float u_despillInner;
 uniform float u_despillStrength;
+uniform bool u_lighting;
+uniform vec2 u_shade;
 
 float luma(vec3 c) {
   return dot(c, vec3(0.299, 0.587, 0.114));
@@ -134,6 +141,28 @@ void main() {
   float t = spill * u_despillStrength;
   float y = luma(rgb);
   vec3 outRgb = rgb + (vec3(y) - rgb) * t;
+  if (kc.g - max(kc.r, kc.b) > u_greenBoost) {
+    outRgb.g = min(outRgb.g, max(outRgb.r, outRgb.b) + 2.0);
+    float level = luma(outRgb);
+    float chroma = max(outRgb.r, max(outRgb.g, outRgb.b)) - min(outRgb.r, min(outRgb.g, outRgb.b));
+    const float black = ${INK_DENSITY.black}.0;
+    const float paper = ${INK_DENSITY.paper}.0;
+    float amount = max(0.0, min(level / black, (paper - level) / (paper - black))) * clamp((32.0 - chroma) / 20.0, 0.0, 1.0);
+    float gold = clamp((min(outRgb.r, outRgb.g) - outRgb.b - 16.0) / 48.0, 0.0, 1.0);
+    outRgb -= vec3(${INK_DENSITY.red}.0, ${INK_DENSITY.green}.0, ${INK_DENSITY.blue}.0) * amount;
+    if (u_lighting) {
+      float page = clamp((level - black) / (paper - black), 0.0, 1.0);
+      float fill = ${PAPER_TONE.fill}.0 * clamp(level / black, 0.0, 1.0) + 2.0 * page;
+      outRgb += vec3(fill + ${PAPER_TONE.rose}.0 * page, fill, fill) + vec3(${PAPER_TONE.gold.map(n => n.toFixed(1)).join(", ")}) * gold;
+    }
+  }
+  if (u_lighting) {
+    float d = dot(vec2(v_uv.x - .5, .5 - v_uv.y), u_shade);
+    float lit = clamp(-d / .38, 0.0, 1.0);
+    float tint = d > 0.0 ? ${PAPER_LIGHT.shadow} * clamp(d / .62, 0.0, 1.0) : ${PAPER_LIGHT.highlight} * lit;
+    float bounce = ${PAPER_LIGHT.reflection}.0 * lit * clamp((outRgb.g - 96.0) / 96.0, 0.0, 1.0);
+    outRgb = mix(outRgb, d > 0.0 ? vec3(25.0, 12.0, 40.0) : vec3(255.0, 221.0, 236.0), tint) + vec3(bounce);
+  }
   gl_FragColor = vec4(outRgb / 255.0, alpha);
 }
 `;
@@ -166,6 +195,8 @@ export function createGpuKeyer(): GpuKeyer | null {
     const aPos = gl.getAttribLocation(program, "a_pos");
     const aUv = gl.getAttribLocation(program, "a_uv");
     const uVideo = gl.getUniformLocation(program, "u_video");
+    const uLighting = gl.getUniformLocation(program, "u_lighting");
+    const uShade = gl.getUniformLocation(program, "u_shade");
     const uBandUv = gl.getUniformLocation(program, "u_bandUv");
     const uKeyUv = gl.getUniformLocation(program, "u_keyUv[0]");
     const uTolerance = gl.getUniformLocation(program, "u_tolerance");
@@ -180,6 +211,8 @@ export function createGpuKeyer(): GpuKeyer | null {
       aPos < 0 ||
       aUv < 0 ||
       !uVideo ||
+      !uLighting ||
+      !uShade ||
       !uBandUv ||
       !uKeyUv ||
       !uTolerance ||
@@ -241,6 +274,7 @@ export function createGpuKeyer(): GpuKeyer | null {
       band: Rect,
       destW: number,
       destH: number,
+      lighting?: PaperShade,
     ): boolean => {
       if (isLost()) {
         lost = true;
@@ -268,6 +302,8 @@ export function createGpuKeyer(): GpuKeyer | null {
 
       const bandUv = rectToUvBottomLeft(band, vw, vh);
       gl.useProgram(program);
+      gl.uniform1i(uLighting, lighting ? 1 : 0);
+      if (lighting) gl.uniform2f(uShade, lighting.x, lighting.y);
       gl.uniform4f(uBandUv, bandUv[0], bandUv[1], bandUv[2], bandUv[3]);
       gl.uniform2fv(uKeyUv, keySampleUvBottomLeft(destW, destH, bandUv));
 

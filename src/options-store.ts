@@ -1,10 +1,12 @@
-import { DEFAULT_ASPECT, DEFAULT_CHARACTER_SIZE, DEFAULT_SWAP_STYLE } from "./layout.ts";
+import { DEFAULT_COLOR_FILTER } from "./color-filter.ts";
+import { DEFAULT_ASPECT, DEFAULT_CHARACTER_SIZE, DEFAULT_IMAGE_FILTER, DEFAULT_LIGHTING, DEFAULT_SWAP_STYLE } from "./layout.ts";
 
 const initial = {
   aspect: DEFAULT_ASPECT,
   swap: DEFAULT_SWAP_STYLE,
-  color_filter: "none",
-  filter: "none",
+  color_filter: DEFAULT_COLOR_FILTER,
+  light: DEFAULT_LIGHTING,
+  filter: DEFAULT_IMAGE_FILTER,
   character: DEFAULT_CHARACTER_SIZE,
 };
 type Options = Record<keyof typeof initial, string>;

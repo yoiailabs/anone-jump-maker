@@ -18,6 +18,16 @@ export const KEY_DESPILL_INNER = 0.4;
 export const KEY_DESPILL_STRENGTH = 0.7;
 export const KEY_SAMPLE_COUNT = 7;
 
+// 元プレート中央の濃い線は RGB 約(41,41,43)、紙は約180。
+// 黒を切り捨てず、無彩色の線だけを深い藍墨に近づける。
+export const INK_DENSITY = { black: 42, paper: 182, red: 31, green: 28, blue: 22 } as const;
+
+// テンプレの中心から影側へ向かう勾配。写真のない場合だけ既定の向きを使う。
+export type PaperShade = { x: number; y: number };
+export const PAPER_LIGHT = { x: 1.025, y: 1.136, highlight: .03, shadow: .22, reflection: 16 } as const;
+// 中央の紙はわずかに赤紫、黄の差し色は橙寄り。緑を抜いた後の値で判定する。
+export const PAPER_TONE = { fill: 7, rose: 9, gold: [17, -10, -20] } as const;
+
 export function colorDistance(
   r: number,
   g: number,
@@ -70,7 +80,13 @@ export function despill(
   const spill = 1 - clamp01((dist - params.tolerance * KEY_DESPILL_INNER) / (params.tolerance + params.softness));
   const y = luma(r, g, b);
   const t = spill * KEY_DESPILL_STRENGTH;
-  return [r + (y - r) * t, g + (y - g) * t, b + (y - b) * t];
+  // 4:2:0 の色滲みは暗いインクまで届く。アルファ保護とは別に、緑の
+  // スクリーンを検出した時だけ余分なGを抑え、黄や赤の差し色は残す。
+  const red = r + (y - r) * t;
+  const green = g + (y - g) * t;
+  const blue = b + (y - b) * t;
+  const keyedGreen = kg - Math.max(kr, kb) > params.greenBoost;
+  return [red, keyedGreen ? Math.min(green, Math.max(red, blue) + 2) : green, blue];
 }
 
 /** Corner / top-edge pixels used to estimate the plate color each frame. */
@@ -128,19 +144,54 @@ export function sampleKeyColor(
 }
 
 /** In-place RGBA key. Returns the sampled key color. */
-export function keyImageData(image: ImageData, params = KEY_PARAMS): [number, number, number] {
+export function keyImageData(image: ImageData, params = KEY_PARAMS, lighting?: PaperShade): [number, number, number] {
   const { data, width, height } = image;
   const key = sampleKeyColor(data, width, height);
   const [kr, kg, kb] = key;
+  const greenPlate = kg - Math.max(kr, kb) > params.greenBoost;
+  const { black, paper, red, green, blue } = INK_DENSITY;
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i]!;
     const g = data[i + 1]!;
     const b = data[i + 2]!;
     const a = keyAlpha(r, g, b, kr, kg, kb, params);
+    if (a === 0) {
+      data[i + 3] = 0;
+      continue;
+    }
     const [nr, ng, nb] = despill(r, g, b, kr, kg, kb, params);
-    data[i] = nr;
-    data[i + 1] = ng;
-    data[i + 2] = nb;
+    const y = luma(nr, ng, nb);
+    const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+    const amount = greenPlate && y < paper
+      ? Math.min(y / black, (paper - y) / (paper - black)) * clamp01((32 - chroma) / 20)
+      : 0;
+    let rr = nr - red * amount;
+    let gg = ng - green * amount;
+    let bb = nb - blue * amount;
+    if (lighting && greenPlate) {
+      const page = clamp01((y - black) / (paper - black));
+      const fill = PAPER_TONE.fill * clamp01(y / black) + 2 * page;
+      const gold = clamp01((Math.min(nr, ng) - nb - 16) / 48);
+      rr += fill + PAPER_TONE.rose * page + PAPER_TONE.gold[0] * gold;
+      gg += fill + PAPER_TONE.gold[1] * gold;
+      bb += fill + PAPER_TONE.gold[2] * gold;
+    }
+    if (lighting) {
+      const pixel = i / 4;
+      const x = (pixel % width + .5) / width;
+      const y = (Math.floor(pixel / width) + .5) / height;
+      const d = (x - .5) * lighting.x + (y - .5) * lighting.y;
+      const lit = clamp01(-d / .38);
+      const t = d > 0 ? PAPER_LIGHT.shadow * clamp01(d / .62) : PAPER_LIGHT.highlight * lit;
+      // 光源側の紙だけを持ち上げる。インクは輪郭に入る光以外では白くしない。
+      const bounce = PAPER_LIGHT.reflection * lit * clamp01((gg - 96) / 96);
+      rr += ((d > 0 ? 25 : 255) - rr) * t + bounce;
+      gg += ((d > 0 ? 12 : 221) - gg) * t + bounce;
+      bb += ((d > 0 ? 40 : 236) - bb) * t + bounce;
+    }
+    data[i] = rr;
+    data[i + 1] = gg;
+    data[i + 2] = bb;
     data[i + 3] = Math.round(a * 255);
   }
   return key;

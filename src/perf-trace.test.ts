@@ -165,7 +165,7 @@ describe("studio transactions", () => {
       end_reason: "window",
       window_complete: true,
       paint_n: 2,
-      paint_target_fps: 24,
+      paint_target_fps: 30,
     });
     expect(records.find((span) => span.name === "preview.render_window")?.attributes.window_complete).toBe(true);
     expect(studioTrace.wantsPaintSample()).toBe(false);

@@ -84,12 +84,13 @@ test("tabs switch panels by click and by arrow, Home and End keys", async ({ pag
   await expect(page.locator(".thumb-add")).toBeVisible();
   // The aspect switch lives under the preview, not in any tab.
   await expect(page.locator('.sheet-panels input[name="aspect"]')).toHaveCount(0);
-  await expect(page.locator('label:has(input[name="swap"][value="jump"])')).toBeHidden();
+  await expect(page.locator('label:has(input[name="swap"][value="zoom"])')).toBeHidden();
 
   await look.click();
   await expect(look).toHaveAttribute("aria-selected", "true");
   await expect(photos).toHaveAttribute("aria-selected", "false");
-  await expect(page.locator('label:has(input[name="color_filter"][value="film"])')).toBeVisible();
+  await expect(page.locator('label:has(input[name="color_filter"][value="auto"])')).toBeVisible();
+  await expect(page.locator('label:has(input[name="light"][value="off"])')).toBeVisible();
   await expect(page.locator('label:has(input[name="filter"][value="blur-weak"])')).toBeVisible();
   await expect(page.locator(".thumb-add")).toBeHidden();
 
@@ -103,7 +104,7 @@ test("tabs switch panels by click and by arrow, Home and End keys", async ({ pag
   await expect(photos).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowRight");
   await expect(motion).toBeFocused();
-  await expect(page.locator('label:has(input[name="swap"][value="jump"])')).toBeVisible();
+  await expect(page.locator('label:has(input[name="swap"][value="zoom"])')).toBeVisible();
   await expect(page.locator('label:has(input[name="character"][value="1.2"])')).toBeVisible();
   await page.keyboard.press("ArrowLeft");
   await expect(photos).toBeFocused();
@@ -116,11 +117,11 @@ test("tabs switch panels by click and by arrow, Home and End keys", async ({ pag
 
   // Options keep working from their tab; boot reads the same radios.
   await motion.click();
-  await page.locator('label:has(input[name="swap"][value="jump"])').click();
-  await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
+  await page.locator('label:has(input[name="swap"][value="zoom"])').click();
+  await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
   await photos.click();
   await motion.click();
-  await expect(page.locator('input[name="swap"][value="jump"]')).toBeChecked();
+  await expect(page.locator('input[name="swap"][value="zoom"]')).toBeChecked();
 });
 
 test("the handle collapses and reopens the sheet by click and keyboard, growing the preview", async ({ page }) => {
@@ -313,7 +314,7 @@ test("leaving while photos load starts the next visit from an empty, usable pick
   await expect(page.locator("#makerView")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
   await page.locator("#toStudio").click();
-  expect(new URL(page.url()).pathname).toBe("/make");
+  expect(new URL(page.url()).pathname).toBe("/make/");
   // Same document as before: the held decode is still waiting, not wiped by a reload.
   expect(await page.evaluate(() => "releasePhotoDecode" in window)).toBe(true);
   const expectEmptyPick = async () => {

@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { previewResolutionScale, scaleCanvasSize } from "../src/canvas-size.ts";
+import { OUTPUTS } from "../src/layout.ts";
 import { blockAnalytics, chooseOption, PHOTO_FILE, waitForAppReady } from "./helpers.ts";
 
 // 画面比と高さの制約が異なるケースを選ぶ。言語ごとの文字幅は options.spec.ts で検証。
@@ -45,8 +47,8 @@ function measure(page: Page) {
 }
 
 for (const { locale, ...viewport } of viewports) {
-  // 横向きの低い画面はプレビューを左、シートを右に並べる（STUDIO_SIDE_QUERY）。
-  const side = viewport.width > viewport.height && viewport.height <= 34 * 16;
+  // 横長で操作バーとシートを並べられる画面は左右に分ける（STUDIO_SIDE_QUERY）。
+  const side = viewport.width > viewport.height && viewport.width >= 30 * 16;
   test(`${locale}: preview fits available width and player height at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await blockAnalytics(page);
@@ -66,8 +68,15 @@ for (const { locale, ...viewport } of viewports) {
     for (const aspect of ["portrait", "landscape", "portrait"] as const) {
       await chooseOption(page, "aspect", aspect);
       await expect(page.locator("#stage")).toHaveAttribute("data-aspect", aspect);
-      await expect(canvas).toHaveAttribute("width", aspect === "landscape" ? "640" : "360");
-      await expect(canvas).toHaveAttribute("height", aspect === "landscape" ? "360" : "640");
+      // CSS サイズだけでなく、端末に必要な実画素を回転後も用意する。
+      await expect.poll(async () => {
+        const { width, height, css, dpr } = await canvas.evaluate((el: HTMLCanvasElement) => ({
+          width: el.width, height: el.height, css: document.querySelector("#stage")!.clientWidth, dpr: devicePixelRatio,
+        }));
+        const full = OUTPUTS[aspect];
+        const expected = scaleCanvasSize(full.width, full.height, previewResolutionScale(aspect, css, dpr));
+        return width === expected.width && height === expected.height && width >= Math.min(full.width, css * dpr);
+      }).toBe(true);
       const size = await measure(page);
       const ratio = aspect === "landscape" ? 16 / 9 : 9 / 16;
       expect(Math.abs(size.width - size.height * ratio)).toBeLessThan(1);
@@ -78,7 +87,7 @@ for (const { locale, ...viewport } of viewports) {
       expect(size.width).toBeGreaterThan(100);
       // The frame must wrap the canvas exactly, without a border-sized gap.
       expect(Math.abs(size.frameHeight - size.height - size.borderY)).toBeLessThan(1);
-      // The editor sheet never covers the preview: below it, or beside it on low landscape screens.
+      // The editor sheet never covers the preview: below it, or beside it on wide screens.
       if (side) expect(size.stage.x + size.stage.width).toBeLessThanOrEqual(size.sheet.x + 0.5);
       else expect(size.stage.y + size.stage.height).toBeLessThanOrEqual(size.sheet.y + 0.5);
       // Every screen shows preview and sheet together in one screen, without page scroll.
@@ -105,8 +114,7 @@ for (const { locale, ...viewport } of viewports) {
     // Portrait is height-limited on phones; folding the sheet gives it the room.
     const open = await measure(page);
     if (viewport.height >= 800) {
-      // Even with the sheet open, tall screens keep a usable portrait preview
-      // (measured: 375x812 → 157x278, 1280x900 → 166x296, 768x1024 → 234x416).
+      // Even with the sheet open, tall screens keep a usable portrait preview.
       expect(open.width).toBeGreaterThan(140);
       expect(open.height).toBeGreaterThan(viewport.height * 0.3);
     }

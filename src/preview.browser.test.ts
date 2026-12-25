@@ -12,6 +12,7 @@ import {
   UNSUPPORTED_EXPORT_MESSAGE,
 } from "./export.ts";
 import { createGpuKeyer } from "./keying-gpu.ts";
+import { keyImageData, PAPER_LIGHT } from "./keying.ts";
 import { JUMP_DROP_FRAC, JUMP_DROP_FRAC_PORTRAIT, OUTPUTS, TEMPLATES } from "./layout.ts";
 import { pickOfflinePlan } from "./offline-encode.ts";
 import { loadPhotos, type LoadedPhoto } from "./photos.ts";
@@ -122,7 +123,8 @@ describe("createCompositor", () => {
       compositor.draw(video, [photo], timeline, 0, "jump", "none");
       const cut = markerRow(compositor.canvas);
       return {
-        travel: cut - rest,
+        // Project the marker (photo centre) back to the panel centre.
+        travel: cut - rest + (rest - compositor.canvas.height / 2) * (1 - 0.947),
         width: compositor.canvas.width,
         height: compositor.canvas.height,
       };
@@ -207,19 +209,33 @@ describe("createGpuKeyer", () => {
       ctx!.fillRect(0, 0, 64, 36);
       ctx!.fillStyle = "#111111";
       ctx!.fillRect(22, 8, 20, 20);
-      expect(keyer.keyVideoBand(plate, 64, 36, { x: 0, y: 0, w: 64, h: 36 }, 64, 36)).toBe(true);
-      const pixels = keyer.canvas.getContext("2d")
-        ? null
-        : (() => {
-            const out = document.createElement("canvas");
-            out.width = 64;
-            out.height = 36;
-            const outCtx = out.getContext("2d");
-            outCtx?.drawImage(keyer.canvas, 0, 0);
-            return outCtx?.getImageData(2, 2, 1, 1).data;
-          })();
-      if (pixels) {
-        expect(pixels[3]).toBeLessThan(40);
+      const samples = ["#29292b", "#153d18", "#b5b5b5", "#efc742", "#487453"];
+      samples.forEach((color, i) => {
+        ctx!.fillStyle = color;
+        ctx!.fillRect(i * 10 + 6, 12, 8, 12);
+      });
+      const out = document.createElement("canvas");
+      out.width = 64;
+      out.height = 36;
+      const outCtx = out.getContext("2d")!;
+      for (const lighting of [undefined, PAPER_LIGHT, { x: -1.5, y: .1 }, undefined]) {
+        expect(keyer.keyVideoBand(plate, 64, 36, { x: 0, y: 0, w: 64, h: 36 }, 64, 36, lighting)).toBe(true);
+        outCtx.clearRect(0, 0, 64, 36);
+        outCtx.drawImage(keyer.canvas, 0, 0);
+        expect(outCtx.getImageData(2, 2, 1, 1).data[3]).toBeLessThan(40);
+        const cpu = ctx!.getImageData(0, 0, 64, 36);
+        keyImageData(cpu, undefined, lighting);
+        samples.forEach((color, i) => {
+          const x = i * 10 + 10;
+          for (const y of [13, 18, 22]) {
+            const gpu = outCtx.getImageData(x, y, 1, 1).data;
+            for (let ch = 0; ch < 4; ch++) {
+              const delta = Math.abs(gpu[ch]! - cpu.data[4 * (y * 64 + x) + ch]!);
+              // Very translucent edge colours round on premultiplication.
+              expect(delta, color).toBeLessThanOrEqual(ch < 3 && gpu[3]! < 128 ? 4 : 1);
+            }
+          }
+        });
       }
     } finally {
       keyer.destroy();

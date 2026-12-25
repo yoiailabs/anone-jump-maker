@@ -36,8 +36,8 @@ describe("app view path", () => {
 
   it("writes stable paths and titles", () => {
     expect(pathForView("maker")).toBe("/");
-    expect(pathForView("studio")).toBe("/make");
-    expect(pathForView("studio", "zh")).toBe("/zh/make");
+    expect(pathForView("studio")).toBe("/make/");
+    expect(pathForView("studio", "zh")).toBe("/zh/make/");
     expect(pathForView("maker", "en")).toBe("/en");
     expect(pathForView("privacy")).toBe("/privacy");
     expect(pathForView("privacy", "ko")).toBe("/privacy");
@@ -47,6 +47,13 @@ describe("app view path", () => {
     expect(documentTitleForView("privacy")).toBe("プライバシーポリシー");
     expect(documentTitleForView("terms")).toBe("利用規約");
     expect(documentTitleForView("maker", "en")).toBe("Anone Jump Maker");
+  });
+
+  it("keeps editor history on the served directory URL without a redirect on Back", () => {
+    expect(canonicalAppUrl({ pathname: "/make/", search: "?from=x", hash: "" })).toBeNull();
+    expect(canonicalAppUrl({ pathname: "/make", search: "?from=x", hash: "" })).toBe("/make/?from=x");
+    expect(canonicalAppUrl({ pathname: "/en/make/", search: "", hash: "" })).toBeNull();
+    expect(canonicalAppUrl({ pathname: "/ja/make", search: "", hash: "#maker" })).toBe("/make/");
   });
 
   it("canonicalizes leftover hashes onto the real path and keeps the query", () => {

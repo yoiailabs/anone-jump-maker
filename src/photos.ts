@@ -365,8 +365,25 @@ export async function loadPhotos(
   }
 }
 
+/**
+ * ゲインマップ付きの写真を WebKit で直接 ImageBitmap にすると、成功しても
+ * 暗く沈んだり白飛びしたりする。自動補正より前に <img> の SDR 表示を sRGB
+ * に固定し、そのまま本編サイズに縮める。非対応なら従来の HEIC 変換等へ。
+ */
+async function decodePhotoSource(file: File, convertHeic?: HeicConverter): Promise<ImageBitmap> {
+  const signature = sniffImageSignature(await peekFileHeader(file));
+  if (signature === "jpeg" || signature === "heic" || signature === "avif") {
+    try {
+      return await bitmapFromObjectUrl(typedBlob(file, mimeFromSignature(signature)), PHOTO_MAX_EDGE);
+    } catch {
+      // 対応形式やメモリ上限はブラウザごとに異なる。
+    }
+  }
+  return decodeFullBitmap(file, { signature, convertHeic });
+}
+
 async function loadPhoto(file: File, convertHeic?: HeicConverter): Promise<LoadedPhoto> {
-  const full = await decodeFullBitmap(file, { convertHeic });
+  const full = await decodePhotoSource(file, convertHeic);
   let working = full;
   const fitted = photoFitSize(full.width, full.height, PHOTO_MAX_EDGE);
   if (fitted.downsampled) {
@@ -418,10 +435,9 @@ export async function decodeRasterBitmap(file: File, signature: ImageSignature =
 
 export async function decodeFullBitmap(
   file: File,
-  options: { convertHeic?: HeicConverter } = {},
+  options: { convertHeic?: HeicConverter; signature?: ImageSignature } = {},
 ): Promise<ImageBitmap> {
-  const header = await peekFileHeader(file);
-  const signature = sniffImageSignature(header);
+  const signature = options.signature ?? sniffImageSignature(await peekFileHeader(file));
   if (isHeicLike(file, signature)) {
     return decodeHeicBitmap(file, options.convertHeic ?? convertHeicWithLib);
   }
@@ -513,9 +529,10 @@ async function bitmapFromBlob(blob: Blob, options?: ImageBitmapOptions): Promise
   return assertBitmap(bitmap);
 }
 
-async function bitmapFromObjectUrl(blob: Blob): Promise<ImageBitmap> {
+async function bitmapFromObjectUrl(blob: Blob, sdrMaxEdge?: number): Promise<ImageBitmap> {
   const url = URL.createObjectURL(blob);
   try {
+    if (sdrMaxEdge) return await canvasBitmapFromImage(await loadHtmlImage(url), sdrMaxEdge);
     return await bitmapFromHtmlSrc(url);
   } finally {
     URL.revokeObjectURL(url);
@@ -543,19 +560,17 @@ async function bitmapFromHtmlSrc(src: string): Promise<ImageBitmap> {
   return canvasBitmapFromImage(image);
 }
 
-async function canvasBitmapFromImage(image: CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number }): Promise<ImageBitmap> {
-  const width = Math.max(1, Math.round(image.naturalWidth || image.width || 0));
-  const height = Math.max(1, Math.round(image.naturalHeight || image.height || 0));
+async function canvasBitmapFromImage(image: HTMLImageElement, maxEdge?: number): Promise<ImageBitmap> {
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error(IMAGE_LOAD_ERROR);
+  const { width, height } = photoFitSize(image.naturalWidth, image.naturalHeight, maxEdge ?? Infinity);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error(IMAGE_LOAD_ERROR);
-  ctx.drawImage(image, 0, 0, width, height);
   try {
-    if (typeof createImageBitmap !== "function") {
-      throw new Error(IMAGE_LOAD_ERROR);
-    }
+    const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
+    if (!ctx || typeof createImageBitmap !== "function") throw new Error(IMAGE_LOAD_ERROR);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, 0, 0, width, height);
     return assertBitmap(await createImageBitmap(canvas));
   } finally {
     canvas.width = 0;

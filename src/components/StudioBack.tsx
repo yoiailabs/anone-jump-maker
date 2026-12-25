@@ -89,17 +89,11 @@ export function StudioBack({ locale, editing }: { locale: Locale; editing: boole
         onKeyDown={(event) => {
           if (event.key !== "Tab") return;
           const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
-          const first = buttons[0];
-          const last = buttons.at(-1);
-          const active = document.activeElement;
-          // ネイティブ dialog からブラウザの UI へ Tab が抜けるのを防ぐ。
-          if (event.shiftKey && (active === first || active === event.currentTarget)) {
-            event.preventDefault();
-            last?.focus();
-          } else if (!event.shiftKey && (active === last || active === event.currentTarget)) {
-            event.preventDefault();
-            first?.focus();
-          }
+          // macOS のキーボード設定によっては Tab がボタンを飛ばす。両方向ともダイアログ内で回す。
+          const current = buttons.findIndex((button) => button === document.activeElement);
+          const next = event.shiftKey ? buttons[current - 1] ?? buttons.at(-1) : buttons[current + 1] ?? buttons[0];
+          event.preventDefault();
+          next?.focus();
         }}
       >
         <h2 id="studioLeaveTitle" className="studio-leave-title">

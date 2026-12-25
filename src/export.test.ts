@@ -59,8 +59,8 @@ describe("offline export plan", () => {
     expect(scaleCanvasSize(1920, 1080, 1)).toEqual({ width: 1920, height: 1080 });
     expect(PREVIEW_RESOLUTION_SCALE).toBeLessThan(1);
     expect(scaleCanvasSize(1920, 1080, PREVIEW_RESOLUTION_SCALE)).toEqual({ width: 640, height: 360 });
-    expect(PREVIEW_FPS).toBe(24);
-    expect(PREVIEW_FPS).not.toBe(EXPORT_FPS);
+    expect(PREVIEW_FPS).toBe(30);
+    expect(PREVIEW_FPS).toBe(EXPORT_FPS);
   });
 
   it("muxes template-file audio so preview mute cannot silence a saved video", () => {
@@ -586,6 +586,18 @@ describe("character video rewind", () => {
     expect(
       shouldReloadCharacterVideo({ ended: false, currentTime: 0, dataset: { characterArmed: "1" } }),
     ).toBe(true);
+  });
+
+  it("leaves a newer scrub alone if the preview rewind was superseded during reload", async () => {
+    const video = createReloadVideo();
+    markCharacterVideoUsed(video);
+    let current = true;
+    const rewind = rewindCharacterVideo(asVideo(video), () => current);
+    current = false;
+    video.currentTime = 0.12;
+    await rewind;
+    expect(video.loadCount).toBeGreaterThan(0);
+    expect(video.currentTime).toBe(0.12);
   });
 
   it("resets a stuck final pose before the next pass even when the clock is already 0", async () => {

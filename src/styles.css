@@ -795,15 +795,6 @@ html[lang="ja"] .ja-phrase {
   display: none !important;
 }
 
-.preview-dim {
-  display: none;
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background: rgb(20 38 46 / 0.45);
-  pointer-events: none;
-}
-
 .preview-toggle {
   position: absolute;
   left: 50%;
@@ -840,11 +831,6 @@ html[lang="ja"] .ja-phrase {
   outline-offset: 3px;
 }
 
-.stage[data-chrome="open"] .preview-dim {
-  display: block;
-}
-
-.stage:has(#studioEmpty:not([hidden])) .preview-dim,
 .stage:has(#studioEmpty:not([hidden])) .preview-toggle {
   display: none !important;
 }

@@ -18,6 +18,7 @@ export default defineConfig({
 			notFoundHandling: "single-page-application",
 			runWorkerFirst: [
 				"/_astro/*",
+				"/official-assets/template/landscape.mp4",
 				"/",
 				"/make",
 				"/make/",

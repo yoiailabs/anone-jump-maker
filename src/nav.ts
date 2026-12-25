@@ -44,7 +44,7 @@ export function documentTitleForView(view: AppView, locale: Locale = DEFAULT_LOC
   return t(locale, "makerTitle");
 }
 
-/** 古い `#maker`、末尾スラッシュ、`/ja` を実パスへ寄せる。既に正規なら null。 */
+/** 古い `#maker`、末尾スラッシュの有無、`/ja` を実パスへ寄せる。既に正規なら null。 */
 export function canonicalAppUrl(loc: Pick<Location, "pathname" | "search" | "hash">): string | null {
   const parsed = parseAppLocation(loc);
   const next = `${pathForApp(parsed.locale, parsed.view)}${loc.search}`;

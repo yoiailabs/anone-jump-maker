@@ -25,3 +25,7 @@ SOFTWARE.
 The MIT License above applies to this repository except the files listed in
 public/official-assets/LICENSE.md. Those files are excluded. No license to
 them is granted. See public/official-assets/LICENSE.md.
+
+The Klee One SemiBold subset (src/credit.woff2) is also excluded from MIT.
+It is distributed under the SIL Open Font License, Version 1.1, with the
+copyright notice and license in public/fonts/klee-one/OFL.txt.
