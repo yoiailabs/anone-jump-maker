@@ -109,12 +109,12 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
     await openEditor(page, viewport);
     // Choices away from the defaults, to see what stays and what is reset.
     await chooseOption(page, "swap", "zoom");
-    await chooseOption(page, "character", "1.4");
     await chooseOption(page, "color_filter", "none");
     await chooseOption(page, "light", "off");
     await chooseOption(page, "filter", "blur-strong");
     await page.locator('label:has(input[name="aspect"][value="landscape"])').click();
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
+    await chooseOption(page, "character", "standard");
     const back = page.locator(".studio-back");
     const dialog = page.getByRole("alertdialog", { name: t("ja", "studioLeaveTitle") });
     const stay = dialog.getByRole("button", { name: t("ja", "studioLeaveStay") });
@@ -130,7 +130,7 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
       await expect(page.locator("#studioView")).toBeVisible();
       await expect(page.locator("#studioView")).toHaveAttribute("data-phase", "edit");
       await expect(page.locator(".thumb[data-photo-id]")).toHaveCount(2);
-      await expectChecked({ swap: "zoom", character: "1.4", color_filter: "none", light: "off", filter: "blur-strong", aspect: "landscape" });
+      await expectChecked({ swap: "zoom", character: "standard", color_filter: "none", light: "off", filter: "blur-strong", aspect: "landscape" });
       await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "landscape");
     };
 
@@ -185,7 +185,7 @@ for (const viewport of [PHONE, DESKTOP, PHONE_LANDSCAPE]) {
     await expect(page.locator("#pickerLabel")).toHaveText(t("ja", "makerPickPhotos"));
     await expect(page.locator(".file-btn")).toBeVisible();
     await expect(page.locator("#studioEmpty")).toBeVisible();
-    await expectChecked({ swap: "jump", character: "standard", color_filter: "auto", light: "on", filter: "blur-weak", aspect: "portrait" });
+    await expectChecked({ swap: "jump", character: "1.4", color_filter: "auto", light: "on", filter: "blur-weak", aspect: "portrait" });
     await expect(page.locator("#stage")).toHaveAttribute("data-aspect", "portrait");
     await expect(page.locator("#saveBtn")).toBeDisabled();
   });

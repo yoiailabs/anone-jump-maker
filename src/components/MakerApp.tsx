@@ -221,9 +221,9 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
       { value: "blur-strong", label: t(locale, "makerBlurStrong"), defaultChecked: initial.filter === "blur-strong" },
     ],
     character: [
-      { value: "standard", label: t(locale, "makerCharacterStandard"), defaultChecked: true },
-      { value: "1.2", label: t(locale, "makerCharacter12") },
-      { value: "1.4", label: t(locale, "makerCharacter14") },
+      { value: "standard", label: t(locale, "makerCharacterStandard"), defaultChecked: initial.character === "standard" },
+      { value: "1.2", label: t(locale, "makerCharacter12"), defaultChecked: initial.character === "1.2" },
+      { value: "1.4", label: t(locale, "makerCharacter14"), defaultChecked: initial.character === "1.4" },
     ],
   };
   const optionRows = (rows: readonly OptionRowSpec[]) =>
