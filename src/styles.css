@@ -104,6 +104,7 @@ body {
 
 /* 非表示ページは display:none のまま。
    widgets.js は見えない箱を高さ 0 で測るので、表示時に blockquote から載せ直す。 */
+.app[hidden],
 .app-view[hidden] {
   display: none;
 }
@@ -1005,6 +1006,19 @@ html[lang="ja"] .ja-phrase {
   font-weight: 700;
   line-height: 1.45;
   text-align: center;
+}
+
+.feedback-action {
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding-inline: 0.65rem;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 
 .status.feedback[hidden] {

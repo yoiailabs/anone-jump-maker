@@ -4,6 +4,7 @@ export type FeedbackKind = "idle" | "busy" | "error";
 export type FeedbackSnap = {
   text: string;
   kind: FeedbackKind;
+  action?: { label: string; run: () => void };
 };
 
 const empty: FeedbackSnap = { text: "", kind: "idle" };
@@ -29,7 +30,7 @@ export function subscribeFeedback(onStoreChange: () => void): () => void {
 
 export function setFeedbackState(place: FeedbackPlace, next: FeedbackSnap): void {
   const current = snaps[place];
-  if (current.text === next.text && current.kind === next.kind) return;
+  if (current.text === next.text && current.kind === next.kind && current.action === next.action) return;
   snaps = { ...snaps, [place]: next };
   for (const listener of listeners) listener();
 }

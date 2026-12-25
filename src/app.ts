@@ -88,9 +88,10 @@ import {
 } from "./preview.ts";
 import { setPreviewChromeState } from "./preview-chrome-store.ts";
 import { downloadBlob } from "./recorder.ts";
+import { reloadPage } from "./reload.ts";
 import { reportError } from "./sentry.ts";
 import { canShareFiles, shareVideoFile, videoFileForShare } from "./share.ts";
-import { setFeedbackState, type FeedbackPlace } from "./feedback-store.ts";
+import { getFeedback, setFeedbackState, type FeedbackPlace } from "./feedback-store.ts";
 import { isolateVolatileChrome, setTextIfChanged } from "./translate-guard.ts";
 import { slotsForStyle, type CutTimeline } from "./timeline.ts";
 
@@ -110,6 +111,7 @@ export type ExportActions = {
 export type BootOptions = {
   locale?: Locale;
   onExportActionsReady?: (actions: ExportActions) => void;
+  preparePhotoThumbs?: () => Promise<void>;
   onPhotoDropReady?: (add: (files: File[]) => void) => void;
 };
 
@@ -147,6 +149,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   const benchFlags = readPreviewBenchFlags(typeof location === "undefined" ? "" : location.search);
   let compositor: Compositor | null = null;
   let compositorPromise: Promise<Compositor> | null = null;
+  let editorFailed = false;
   let photos: LoadedPhoto[] = [];
   let chromeOpen = false;
   let chromeTimer = 0;
@@ -247,8 +250,9 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   };
 
   const ensureCompositor = (): Promise<Compositor> => {
-    compositorPromise ??= import("./compositor.ts")
-      .then(async ({ createCompositor, prepareSongCreditFont }) => {
+    // サムネイルも編集画面で先に読み、写真の確定後に遅延 import が失敗するのを防ぐ。
+    compositorPromise ??= Promise.all([import("./compositor.ts"), options.preparePhotoThumbs?.()])
+      .then(async ([{ createCompositor, prepareSongCreditFont }]) => {
         await prepareSongCreditFont();
         const created = createCompositor({
           locale,
@@ -287,9 +291,22 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     setFeedback(place, "");
   };
 
+  const loadTemplate = () => {
+    if (recording) return;
+    // 写真や設定はそのまま。動画以外のエラーは消さない。
+    for (const place of ["preview", "save"] as const) {
+      if (getFeedback(place).action?.run === loadTemplate) clearFeedback(place);
+    }
+    beginTemplateVideoLoad(video);
+  };
+
   const setErrorFeedback = (place: FeedbackPlace, error: unknown, fallback: Parameters<typeof t>[1]) => {
     reportError(error);
-    setFeedback(place, messageFromError(locale, error, fallback), "error");
+    setFeedbackState(place, {
+      text: messageFromError(locale, error, fallback),
+      kind: "error",
+      action: place !== "photo" && video.error ? { label: msg("retryTemplate"), run: loadTemplate } : undefined,
+    });
   };
 
   const syncAspectRadios = (value: AspectMode) => {
@@ -321,7 +338,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   };
   syncCharacterRadios(characterSize);
 
-  const photosLocked = () => recording || photosBusy;
+  const photosLocked = () => recording || photosBusy || editorFailed;
 
   const syncPickerLabel = (count: number) => {
     if (count === 0) {
@@ -350,7 +367,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     }
   };
 
-  const canUse = () => photos.length > 0 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+  const canUse = () => photos.length > 0 && !video.error && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
 
   const isPreviewPlaying = () => playing || (!video.paused && !video.ended);
 
@@ -682,7 +699,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   const syncSeek = () => {
     const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
     previewSeek.max = String(duration > 0 ? duration : 1);
-    previewSeek.disabled = recording || duration <= 0;
+    previewSeek.disabled = recording || !!video.error || duration <= 0;
     const time = Number.isFinite(video.currentTime) ? video.currentTime : 0;
     if (!seeking) {
       previewSeek.value = String(duration > 0 ? Math.min(duration, Math.max(0, time)) : 0);
@@ -831,8 +848,21 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     }
   };
 
+  const showEditorLoadError = (error: unknown) => {
+    // 画面を開いた処理と写真選択が同じ読み込みを待っていても、案内と報告は一度だけ。
+    if (editorFailed || activeView !== "studio") return;
+    editorFailed = true;
+    reportError(error);
+    setFeedbackState("photo", {
+      kind: "error",
+      text: msg("makerEditorFailed"),
+      action: { label: msg("makerReload"), run: reloadPage },
+    });
+    refreshButtons();
+  };
+
   const armStudio = () => {
-    beginTemplateVideoLoad(video);
+    loadTemplate();
     const resources = studioTrace.openPreviewResourcesSpan();
     void ensureCompositor()
       .then(() => {
@@ -843,7 +873,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       .catch((error: unknown) => {
         resources?.end("error");
         studioTrace.finishPreviewOpen("error");
-        setErrorFeedback("preview", error, "statusPreviewOpenFailed");
+        if (!compositor) showEditorLoadError(error);
+        else setErrorFeedback("preview", error, "statusPreviewOpenFailed");
       });
   };
 
@@ -979,8 +1010,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
     video.removeAttribute("src");
     video.preload = "none";
     applyPreviewMute();
-    if (photos.length > 0 || activeView === "studio" || recording) {
-      beginTemplateVideoLoad(video);
+    if (photos.length > 0 || activeView === "studio") {
+      loadTemplate();
     }
     refreshButtons();
   };
@@ -1036,6 +1067,7 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       return;
     }
     photoSession += 1;
+    editorFailed = false;
     photosBusy = false;
     aspectResume = null;
     const dropped = photos;
@@ -1060,7 +1092,12 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
   video.addEventListener("loadeddata", () => {
     void (async () => {
       if (recording) return;
-      await ensureTimelines();
+      // カット表の取得失敗は boot が報告し、ページの再読み込みを案内する。
+      try {
+        await ensureTimelines();
+      } catch {
+        return;
+      }
       if (recording) return;
       showOpeningPose();
       paint();
@@ -1123,7 +1160,8 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       new Error(code != null ? msg("statusTemplateLoadFailedCode", { code }) : msg("statusTemplateLoadFailed")),
       "statusTemplateLoadFailed",
     );
-    refreshButtons();
+    stopPlayback();
+    syncSeek();
   });
 
   for (const input of aspectInputs) {
@@ -1187,13 +1225,14 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       setFeedback("photo", msg("statusPickImages"), "error");
       return;
     }
-    beginTemplateVideoLoad(video);
+    loadTemplate();
     photosBusy = true;
     refreshButtons();
     setFeedback("photo", msg("statusPhotosLoading"), "busy");
     const session = photoSession;
     try {
-      const compositorReady = ensureCompositor();
+      await ensureCompositor();
+      if (session !== photoSession) return;
       const added = await loadPhotos(imageFiles, {
         onProgress: (current, total) => {
           if (session !== photoSession) return;
@@ -1207,7 +1246,6 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       }
       photos = appendAll(photos, added);
       renderThumbs();
-      await compositorReady;
       await ensureTimelines();
       if (session !== photoSession) return;
       showOpeningPose();
@@ -1220,9 +1258,10 @@ export async function boot(root: HTMLElement, options: BootOptions = {}): Promis
       trackEvent(PHOTOS_SELECTED_EVENT, { count: added.length });
       clearFeedback("photo");
     } catch (error) {
+      if (session !== photoSession) return;
+      if (!compositor) return showEditorLoadError(error);
       renderThumbs();
       paint();
-      if (session !== photoSession) return;
       rejectPhotos(error instanceof Error && error.message === HEIC_UNSUPPORTED_MESSAGE ? "heic" : "decode");
       setErrorFeedback("photo", error, "statusLoadFailed");
     } finally {
@@ -1524,7 +1563,7 @@ export function beginTemplateVideoLoad(video: HTMLVideoElement): void {
   const src = video.dataset.templateSrc;
   if (!src) return;
   const current = video.getAttribute("src");
-  if (video.preload === "auto" && templateSrcPath(current) === templateSrcPath(src)) return;
+  if (!video.error && video.preload === "auto" && templateSrcPath(current) === templateSrcPath(src)) return;
   video.preload = "auto";
   video.src = src;
   video.load();

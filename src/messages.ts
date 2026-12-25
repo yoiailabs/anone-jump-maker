@@ -107,6 +107,9 @@ const ja = {
   makerPvAria: "{song}のPVをYouTubeで開く（新しいタブ）",
   makerPhotoAlt: "写真 {n}",
   makerBootFailed: "起動に失敗しました",
+  makerEditorFailed: "編集画面を読み込めませんでした。",
+  makerReload: "ページを再読み込み",
+  retryTemplate: "動画を再読み込み",
   metaMakerDescription:
     "写真を何枚か選択するだけで簡単に「あのねジャンプ」動画が作れます。動画生成はすべて端末内で完結するため、外部のサーバーに画像が送信されることはありません。※ファン制作の非公式アプリです。",
 
@@ -274,6 +277,9 @@ const en: Record<MessageKey, string> = {
   makerPvAria: "Open the {song} music video on YouTube (new tab)",
   makerPhotoAlt: "Photo {n}",
   makerBootFailed: "Couldn’t start the app",
+  makerEditorFailed: "Couldn’t load the editor.",
+  makerReload: "Reload page",
+  retryTemplate: "Reload video",
   metaMakerDescription:
     "Pick a few photos to make an Anone Jump video in seconds. Everything is created on this device, so your images never leave the browser. Unofficial fan-made app.",
 
@@ -439,6 +445,9 @@ const ko: Record<MessageKey, string> = {
   makerPvAria: "YouTube에서 {song} PV 열기(새 탭)",
   makerPhotoAlt: "사진 {n}",
   makerBootFailed: "앱을 시작하지 못했습니다",
+  makerEditorFailed: "편집 화면을 불러오지 못했습니다.",
+  makerReload: "페이지 새로고침",
+  retryTemplate: "영상 다시 불러오기",
   metaMakerDescription:
     "사진 몇 장만 고르면 「아노네 점프」 영상을 쉽게 만들 수 있어요. 영상은 모두 이 기기 안에서 만들어지며, 이미지가 외부 서버로 전송되지 않습니다. ※팬이 만든 비공식 앱입니다.",
 
@@ -604,6 +613,9 @@ const zh: Record<MessageKey, string> = {
   makerPvAria: "在 YouTube 打开 {song} 的 PV（新标签页）",
   makerPhotoAlt: "照片 {n}",
   makerBootFailed: "启动失败",
+  makerEditorFailed: "无法加载编辑器。",
+  makerReload: "重新加载页面",
+  retryTemplate: "重新加载视频",
   metaMakerDescription:
     "只需选择几张照片，就能轻松制作「あのね跳跃」视频。视频全部在本设备内生成，图片不会上传到外部服务器。※粉丝制作的非官方应用。",
 
