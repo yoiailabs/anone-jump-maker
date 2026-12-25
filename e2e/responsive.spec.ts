@@ -29,6 +29,24 @@ test("the movie and start action share the first screen, then stack on phones", 
   await expect(start).toBeInViewport({ ratio: 1 });
 });
 
+test("the album link fits on the first screen below the maker actions", async ({ page }) => {
+  await blockAnalytics(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const path of ["/", "/en/"]) {
+    await page.goto(path);
+    await waitForAppReady(page);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[320, 568], [375, 600], [390, 664], [430, 740], [1280, 640]]) {
+      await page.setViewportSize({ width, height });
+      const album = await bounds(page.locator(".album-news"));
+      const community = await bounds(page.locator("#toCommunity"));
+      expect.soft(album.bottom, `${path} at ${width}×${height}`).toBeLessThanOrEqual(height);
+      expect(album.top).toBeGreaterThan(community.bottom);
+      expect((await bounds(page.locator("#toStudio"))).height).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
 test("both ways to pick photos fit without scrolling on a laptop and tablet", async ({ page }) => {
   await blockAnalytics(page);
   await page.goto("/make/");
