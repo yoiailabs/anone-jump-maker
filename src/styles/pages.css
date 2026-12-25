@@ -41,6 +41,58 @@ body:has(.privacy-app, #makerView:not([hidden]), #studioView[data-phase="pick"]:
   margin-top: var(--space-md);
 }
 
+.album-news {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  margin-top: var(--space-xs);
+  padding: 0.85rem;
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.album-disc {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--sky);
+}
+
+.album-news time,
+.album-details {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.album-details {
+  margin-top: 0.25rem;
+  color: var(--mute);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.album-details svg {
+  vertical-align: middle;
+}
+
+.album-news:is(:hover, :focus-visible) .album-details {
+  color: var(--ink);
+}
+
+@container page (width < 21rem) {
+  .album-disc {
+    display: none;
+  }
+}
+
 /* Give the sample its own column once there is room for both the action and the film. */
 @media (min-width: 44rem), (max-height: 32rem) {
   @container page (min-width: 30rem) {

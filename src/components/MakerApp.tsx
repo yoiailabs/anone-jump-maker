@@ -1,5 +1,6 @@
 import { COLOR_FILTERS, colorFilterLabel } from "../color-filter.ts";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowUpRight, Disc3 } from "lucide-react";
 import { initSentry, reportError } from "../sentry.ts";
 import { HeaderGitHub } from "@/components/HeaderGitHub.tsx";
 import { LanguageNav } from "@/components/LanguageNav.tsx";
@@ -12,7 +13,7 @@ import { studioStatusKey, type StudioTab } from "../studio-sheet.ts";
 import { StudioSheet, useSideLayout } from "@/components/StudioSheet.tsx";
 import { StudioBack } from "@/components/StudioBack.tsx";
 import { ASPECT_MODES, DEFAULT_ASPECT, DEFAULT_SWAP_STYLE } from "../layout.ts";
-import { JUMP_LOOP_WATCH_HREF, linkBannersHtml } from "../links.ts";
+import { ALBUM_NEWS_HREF, JUMP_LOOP_WATCH_HREF, linkBannersHtml } from "../links.ts";
 import { reactionEmbedHtml } from "../reactions.ts";
 import { MORE_JUMPS_HREF, SHARE_TEXT } from "../share.ts";
 import { muteButtonHtml, playPauseButtonHtml, PREVIEW_MUTED_DEFAULT } from "../preview.ts";
@@ -342,6 +343,16 @@ export default function MakerApp({ initialView, locale }: MakerAppProps) {
               <p className="hero-hashtags" id="landingHashtags">
                 {SHARE_TEXT}
               </p>
+              <a className="album-news" href={ALBUM_NEWS_HREF} target="_blank" rel="noopener noreferrer" hrefLang="ja">
+                <Disc3 className="album-disc" aria-hidden="true" />
+                <span>
+                  <strong>{t(locale, "albumTitle")}</strong>
+                  <time dateTime="2027-03-10">{t(locale, "albumRelease")}</time>
+                  <span className="album-details">
+                    {t(locale, "albumDetails")} <ArrowUpRight size="1em" aria-hidden="true" />
+                  </span>
+                </span>
+              </a>
             </section>
           </header>
 
