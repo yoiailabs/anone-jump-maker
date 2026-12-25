@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { createCompositor } from "./compositor.ts";
+import { swapFx } from "./layout.ts";
 import { createLightPass } from "./lighting.ts";
 import type { LoadedPhoto } from "./photos.ts";
 
@@ -84,7 +85,8 @@ it("lights the inside edge facing a distant warm patch, not a white outline all 
   try {
     const a = draw(7), b = draw(22);
     for (const [lit, shadow] of [[a.left, a.right], [b.right, b.left]] as const) {
-      expect(lit[0]! - shadow[0]!).toBeGreaterThan(52);
+      // Keep the sunward stroke legible even at small preview sizes.
+      expect(lit[0]! - shadow[0]!).toBeGreaterThan(110);
       expect(lit[0]! - lit[2]!).toBeGreaterThan(18);
       expect(shadow[0]!).toBeLessThan(60);
     }
@@ -126,7 +128,10 @@ it("lets the brightest window cast a local glow without whitening the entire pho
   try {
     comp.draw(video, [photo], { slots: [0] }, 7 / 30, "jump", "none", undefined, "standard", "none", true);
     // Identical grey on both sides, well beyond the local blur kernel.
-    expect(at(158)[0]! - at(481)[0]!).toBeGreaterThan(7);
+    // The warm light should also read on the midtones next to the window.
+    const lift = at(158)[0]! - at(481)[0]!;
+    expect(lift).toBeGreaterThan(12);
+    expect(lift).toBeLessThan(20);
     expect(at(158)[0]! - at(158)[2]!).toBeGreaterThan(3);
     expect(Math.abs(at(320)[0]! - 80)).toBeLessThan(3);
     expect(at(12)[0]!).toBeGreaterThan(72);
@@ -161,12 +166,44 @@ it("lets a bright sky wrap further into the lit stroke than a dark slope below i
       { source, width: 640, height: 360 }, "standard", "none", true);
     // Same distance to the window, same normal. Only the background next to the edge differs.
     expect(ink(202, 120) - ink(202, 240)).toBeGreaterThan(38);
+    expect(ink(202, 120)).toBeLessThan(242); // Retain the line against bright sky.
     expect(ink(202, 240)).toBeGreaterThan(ink(437, 240) + 40);
     expect(ink(215, 120)).toBeLessThan(48);
     expect(ink(198, 240)).toBeLessThan(60);
   } finally {
     comp.destroy();
     photo.bitmap.close();
+  }
+});
+
+it("lights the real lower edge without tracing the horizontal cut of the portrait plate", async () => {
+  const plate = document.createElement("canvas");
+  plate.width = 360;
+  plate.height = 640;
+  const ctx = plate.getContext("2d")!;
+  ctx.fillStyle = "#505050";
+  ctx.fillRect(0, 0, 360, 640);
+  ctx.fillStyle = "#fff0d5";
+  ctx.fillRect(150, 558, 60, 64);
+  const photo = await createImageBitmap(plate);
+  const mask = document.createElement("canvas").getContext("2d")!;
+  mask.canvas.width = mask.canvas.height = 160;
+  const rect = { x: 100, y: 325, w: 160, h: 160 };
+  // The left half ends at the cut. The right half has a real edge 50px above it.
+  mask.fillStyle = "#222";
+  mask.fillRect(0, 0, 80, 160);
+  mask.fillRect(80, 0, 80, 110);
+  ctx.drawImage(mask.canvas, rect.x, rect.y);
+  const pass = createLightPass();
+  try {
+    const light = pass.sourceFor(photo, "portrait", "jump");
+    pass.draw(ctx, light, swapFx(7 / 30, [0], "jump", "portrait"), { mask, rect });
+    const red = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[0]!;
+    expect(red(140, 482)).toBeLessThan(50);
+    expect(red(220, 432)).toBeGreaterThan(145);
+  } finally {
+    pass.destroy();
+    photo.close();
   }
 });
 

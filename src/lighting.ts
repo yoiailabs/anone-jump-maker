@@ -109,7 +109,7 @@ export function createLightPass() {
         const a = data[j]! / 255;
         // 写真自体にも、光源の近くにだけ同じ色の拡散光を加える。
         const d2 = ((x + .5 - sx) ** 2 + (y + .5 - sy) ** 2) / (SHORT * SHORT);
-        const bloom = 44 * light.intensity * a / (1 + d2 / .0324) ** 2;
+        const bloom = 62 * light.intensity * a / (1 + d2 / .0324) ** 2;
         const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
         data[i] = .28 * r + bloom * light.red;
         data[i + 1] = .28 * g + bloom * light.green;
@@ -123,7 +123,9 @@ export function createLightPass() {
         // 同じ向きでも、空と重なる髪には強く、暗い地面と重なる線には弱く。
         // RGB は背景の被覆率 a を含むため、面積で割って局所光の強さを得る。
         const nearby = unit((r + 2 * g + b) / (4 * 210 * a));
-        const direct = light.intensity * facing * (82 + 88 * falloff) * (.84 + .58 * nearby);
+        const incident = light.intensity * facing * (82 + 88 * falloff) * (.84 + .58 * nearby);
+        // 光源側だけ最大 25% 強める。空に重なる明るい縁では増分を絞り、線と色を残す。
+        const direct = incident * (1 + .25 * unit((200 - incident) / 80));
         const coverage = unit(a * 2.7);
         const edge = coverage * (.45 + .55 * coverage) * wrap;
         rim[i] = edge * (21 + light.red * direct + .24 * r);
