@@ -36,8 +36,14 @@ test("the album link fits on the first screen below the maker actions", async ({
     await page.goto(path);
     await waitForAppReady(page);
     await page.evaluate(() => document.fonts.ready);
-    for (const [width, height] of [[320, 568], [375, 600], [390, 664], [430, 740], [1280, 640]]) {
+    // Include the Duo cover, unfolded display and rotated display with Safari controls visible.
+    for (const [width, height, logoWidth] of [
+      [320, 568, 256], [360, 540, 256], [375, 600, 256], [390, 664, 256], [430, 740, 256], [1280, 640, 400],
+      [382, 580, 256], [951, 537, 320], [669, 819, 352],
+    ]) {
       await page.setViewportSize({ width, height });
+      const logo = await bounds(page.locator("#makerTitle .hero-logo"));
+      expect.soft(logo.width, `${path} logo at ${width}×${height}`).toBeCloseTo(logoWidth, 0);
       const album = await bounds(page.locator(".album-news"));
       const community = await bounds(page.locator("#toCommunity"));
       expect.soft(album.bottom, `${path} at ${width}×${height}`).toBeLessThanOrEqual(height);
